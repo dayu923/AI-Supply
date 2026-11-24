@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.DS_Store
+*.tsbuildinfo
+.env.local
+# Raw HAR captures can contain account and session data.
+download
+download2

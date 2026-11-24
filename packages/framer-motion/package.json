@@ -1,0 +1,75 @@
+{
+  "name": "framer-motion",
+  "version": "13.2.0",
+  "main": "dist/cjs/index.js",
+  "module": "dist/es/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/cjs/index.js",
+      "import": "./dist/es/index.mjs",
+      "default": "./dist/cjs/index.js"
+    },
+    "./debug": {
+      "types": "./dist/debug.d.ts",
+      "require": "./dist/cjs/debug.js",
+      "import": "./dist/es/debug.mjs",
+      "default": "./dist/cjs/debug.js"
+    },
+    "./dom/mini": {
+      "types": "./dist/dom-mini.d.ts",
+      "require": "./dist/cjs/dom-mini.js",
+      "import": "./dist/es/dom-mini.mjs",
+      "default": "./dist/cjs/dom-mini.js"
+    },
+    "./dom": {
+      "types": "./dist/dom.d.ts",
+      "require": "./dist/cjs/dom.js",
+      "import": "./dist/es/dom.mjs",
+      "default": "./dist/cjs/dom.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "require": "./dist/cjs/client.js",
+      "import": "./dist/es/client.mjs",
+      "default": "./dist/cjs/client.js"
+    },
+    "./m": {
+      "types": "./dist/m.d.ts",
+      "require": "./dist/cjs/m.js",
+      "import": "./dist/es/m.mjs",
+      "default": "./dist/cjs/m.js"
+    },
+    "./mini": {
+      "types": "./dist/mini.d.ts",
+      "require": "./dist/cjs/mini.js",
+      "import": "./dist/es/mini.mjs",
+      "default": "./dist/cjs/mini.js"
+    },
+    "./projection": {
+      "types": "./dist/projection.d.ts",
+      "import": "./dist/es/projection.mjs",
+      "default": "./dist/es/projection.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "motion-dom": "workspace:*",
+    "motion-utils": "workspace:*",
+    "tslib": "workspace:*"
+  }
+}
