@@ -1,0 +1,478 @@
+{
+  "articles": [
+    {
+      "id": "a1",
+      "title": "谷歌账号（Gmail）登录、安全、养号全教程",
+      "publishedAt": "2026-11-24 02:11:42",
+      "views": 8681,
+      "type": "tutorial",
+      "content": {
+        "summary": {
+          "intro": "拿到谷歌 Gmail 邮箱、Gemini 成品号、反重力（Antigravity）账号后，怎么登录、遇到验证怎么办、怎么改成自己的账号、怎么养号不被封，一篇讲完。",
+          "notice": "你买的商品页如果有特别说明，以商品页为准（例如反重力账号要先用 RT 导入）。",
+          "mnemonic": "先登录，稳几天，再改信息，天天养",
+          "flow": ["登录成功", "固定同一个 IP 和设备，稳定使用 3 到 7 天", "做安全设置（改 2FA、绑手机、最后改密码）", "日常养护"]
+        },
+        "toc": [
+          { "id": "ch0", "title": "🚫 先记住 6 条红线", "desc": "拿到号先看这个，能少踩很多坑" },
+          { "id": "ch1", "title": "🔑 登录", "desc": "账号密码、辅助邮箱、2FA 密钥，三种登录方法" },
+          { "id": "ch2", "title": "⚠️ 登录时弹出验证怎么办", "desc": "手机号、人机、「无法确认是你」、次数过多" },
+          { "id": "ch3", "title": "📱 扫码验证（二维码）", "desc": "三种方法，含图文 8 步" },
+          { "id": "ch4", "title": "🚀 反重力（Antigravity）登录", "desc": "RT 导入、账号密码授权、切换到客户端" },
+          { "id": "ch5", "title": "🛡️ 安全设置", "desc": "登出设备、辅助邮箱、改 2FA（图文）、绑手机、改密码" },
+          { "id": "ch6", "title": "🌱 日常养号", "desc": "怎么用才安全，批量使用注意什么" },
+          { "id": "ch7", "title": "👨‍👩‍👧 进家庭组", "desc": "关闭支付资料、「地区不符」怎么办" },
+          { "id": "ch8", "title": "🔧 遇到问题速查表", "desc": "对号入座，再不行怎么联系售后" }
+        ],
+        "blocks": [
+          {
+            "type": "table",
+            "blockId": "quickJump",
+            "title": "🔎 我现在遇到的是……",
+            "columns": ["我遇到的情况", "直接跳到"],
+            "rows": [
+              { "situation": "不知道怎么登录，发货信息一长串", "target": "ch1" },
+              { "situation": "没有 2FA 怎么办 / 要输入 6 位验证码", "target": "sec1.3" },
+              { "situation": "要求手机号验证 / 人机验证", "target": "ch2" },
+              { "situation": "出现二维码，要求扫码", "target": "ch3" },
+              { "situation": "提示「无法确认是你」", "target": "ch2" },
+              { "situation": "反重力客户端要求「请验证您的信息以继续」", "target": "sec3.3" },
+              { "situation": "反重力登录失败 / 一直转圈 / 客户端要求 Sign in", "target": "ch4" },
+              { "situation": "想改密码、改 2FA、绑手机", "target": "ch5" },
+              { "situation": "进家庭组提示地区不符", "target": "ch7" },
+              { "situation": "以上都不是", "target": "ch8" }
+            ]
+          },
+          {
+            "type": "table",
+            "blockId": "ch0",
+            "title": "🚫 第0章｜先记住 6 条红线",
+            "columns": ["#", "规矩", "为什么"],
+            "rows": [
+              { "n": 1, "rule": "拿到号先登录，不要立刻改任何信息（密码、辅助邮箱、头像都别动）", "reason": "新登录有观察期，立刻改信息极易触发风控或封号" },
+              { "n": 2, "rule": "固定同一个地区的 IP 和同一台设备，稳定使用 3 到 7 天再改信息", "reason": "乱跳 IP、乱换设备，必出手机验证或封号" },
+              { "n": 3, "rule": "一个 IP 同时登录的账号不超过 3 个，一台设备也别登一大堆", "reason": "触发「滥用检测」会批量封" },
+              { "n": 4, "rule": "不要用动态 IP、免费梯子、很多人共用的节点，不要用模拟器", "reason": "这类 IP 容易被谷歌标记，连带同 IP 的号一起被风控" },
+              { "n": 5, "rule": "2FA 密钥一定要备份（32 位）", "reason": "丢了无法找回，等于再也登不进这个号" },
+              { "n": 6, "rule": "弹出验证不要连续乱试，按本文对应章节处理", "reason": "连续失败会把普通检查升级成高风险锁定" }
+            ],
+            "note": "固定 IP 的意思：比如你用韩国首尔的节点，就一直用这个地区的节点。设备也一样，固定一台。"
+          },
+          {
+            "type": "chapters",
+            "blockId": "ch1",
+            "title": "🔑 第1章｜登录",
+            "sections": [
+              {
+                "id": "sec1.1",
+                "title": "▶1.1 先看发货信息是哪种格式，再选登录方法",
+                "type": "table",
+                "columns": ["发货信息长这样", "怎么登录"],
+                "rows": [
+                  { "format": "账号---密码", "action": "按 1.2 用账号密码登录", "target": "sec1.2" },
+                  { "format": "账号---密码---辅助邮箱", "action": "按 1.2 登录，遇到确认辅助邮箱就看 1.2 的第 3 步", "target": "sec1.2" },
+                  { "format": "账号---密码---辅助邮箱---2FA 密钥 或 账号---密码---2FA 密钥", "action": "按 1.3 用 2FA 密钥登录", "target": "sec1.3" },
+                  { "format": "以 1// 开头的一长串（RT）", "action": "反重力账号，看第 4 章用 Antigravity Tools 导入", "target": "ch4" }
+                ],
+                "note": "没有 2FA、辅助邮箱没给密码，都是正常的。直接用账号和密码登录就行，辅助邮箱不需要你操作。"
+              },
+              {
+                "id": "sec1.2",
+                "title": "▶1.2 账号密码登录（最常用）",
+                "type": "steps",
+                "steps": [
+                  { "step": 1, "title": "打开 Google 登录页", "text": "打开 accounts.google.com，输入邮箱，点「下一步」，再输入密码。", "link": "https://accounts.google.com/" },
+                  { "step": 2, "title": "用固定的网络和设备", "text": "用你准备长期用的那个 IP 和设备登录，建议开浏览器无痕窗口。" },
+                  { "step": 3, "title": "如果让你「确认辅助邮箱」", "text": "选第三项「确认辅助邮箱」，把发货信息里的辅助邮箱完整输入进去，点下一步。", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792072590/2ewZEmiAUJWLSDfP08a1047f97bd9f5577bd660418b4d.png" },
+                  { "step": 4, "title": "如果提示「账号安全活动异常」", "text": "全部选「是我本人操作」。" }
+                ],
+                "warning": "登录后如果弹出手机号验证、扫码验证、人机验证，看第 2 章。不要立刻改密码。"
+              },
+              {
+                "id": "sec1.3",
+                "title": "▶1.3 用 2FA 密钥登录（发货信息里有 2FA 密钥）",
+                "type": "steps",
+                "steps": [
+                  { "step": 1, "title": "输入邮箱和密码", "text": "打开 Google 登录页，输入邮箱和密码。", "link": "https://accounts.google.com/" },
+                  { "step": 2, "title": "选「从 Google 身份验证器应用获取验证码」", "text": "出现两步验证时点这一项，认准身份验证器的图标（不同语言下名称可能不一样）。", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792072487/QcrHcqKJPgAzs5ere377a20a8b73afd7b91d0e86c99e1.png" },
+                  { "step": 3, "title": "用密钥生成 6 位验证码", "text": "保留 Google 页面，新开一个标签页打开 2FA 验证码工具。复制这个账号的密钥，点「粘贴并生成」，出现 6 位数字后点「复制验证码」。倒计时快结束，就等下一组再复制。" },
+                  { "step": 4, "title": "回到 Google 填 6 位码", "text": "切回 Google 验证页，填 6 位数字（不是那一长串密钥），点「下一步」。", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792072539/gvH9sYzpwOAdGngvf9396576628d6a01d8305f681034c.png" }
+                ],
+                "note": "进入账号或邮箱就是登录成功了。如果 Google 继续要求手机验证，看第 2 章。"
+              }
+            ]
+          },
+          {
+            "type": "chapters",
+            "blockId": "ch2",
+            "title": "⚠️ 第2章｜登录时弹出验证怎么办",
+            "intro": "先说清楚：这是谷歌的正常风控，不是账号坏了。全新号权重低，容易出现。不要连续乱试，对照下表处理。",
+            "sections": [
+              {
+                "type": "table",
+                "columns": ["你看到的提示", "怎么办"],
+                "rows": [
+                  { "prompt": "要求验证手机号 / 手机号次数已满 / 收不到短信", "action": "用自己的手机号验证并绑定；或购买本站长效接码（商品以商品列表为准），绑定一个长期手机号，以后再弹验证也能自己接码。接码只能收短信验证码，不能处理「扫码」和「发送短信」。" },
+                  { "prompt": "人机验证", "action": "同上，绑定一个手机号。" },
+                  { "prompt": "要求扫描二维码", "action": "看第 3 章「扫码验证」", "target": "ch3" },
+                  { "prompt": "「无法确认是你」", "action": "换一个 IP（换节点），重新尝试。" },
+                  { "prompt": "「尝试次数过多，暂时无法登录」", "action": "这是谷歌的安全限制，不是密码错。先等几个小时再试，或换 IP、换设备。" },
+                  { "prompt": "「设备数量达到上限」/ 每换一台设备都要验证", "action": "不要在多台设备上反复登录同一个账号。固定一台设备用。" },
+                  { "prompt": "要求年龄验证 /「Eligibility check failed」", "action": "按页面提示做年龄验证：myaccount.google.com/age-verification", "link": "https://myaccount.google.com/age-verification" },
+                  { "prompt": "要求「原始设备」认证", "action": "和扫码认证一样是正常风控，处理方法看第 3 章。" },
+                  { "prompt": "「密码错误」/「密码已被更改」/ 账号不存在", "action": "不要连续尝试。请在首次登录当天截图联系售后。" }
+                ]
+              }
+            ],
+            "warning": "第三方代过验证，慎用。不要用免费接码平台，也不要让陌生人代扫，不仅容易失败，还可能把对方的手机号绑进你账号的安全设置里。"
+          },
+          {
+            "type": "chapters",
+            "blockId": "ch3",
+            "title": "📱 第3章｜扫码验证（二维码）",
+            "intro": "出现二维码、要求用手机扫码，就是「扫码验证」。电脑上的二维码页面一定不要关，也不要乱刷新，扫完它会自动跳转。",
+            "methodsOverview": [
+              { "method": "方法一：美国网络＋手机上有 Google 全家桶", "fit": "最简单，先试这个" },
+              { "method": "方法二：香港/台湾网络＋手机原生相机", "fit": "方法一不行再试" },
+              { "method": "方法三：用 Google App 智能镜头扫（图文 8 步）", "fit": "反重力客户端弹「请验证您的信息以继续」时用这个" }
+            ],
+            "sections": [
+              { "id": "sec3.1", "title": "▶3.1 方法一：手机用美国网络", "type": "list", "items": ["手机保持纯净的美国网络", "手机装好 Google、YouTube、Google Play（苹果手机不用 Google Play），并全部登录任意一个谷歌账号", "打开 Google 或手机原生相机，扫描二维码", "不成功就刷新二维码，切换 IP 再试"] },
+              { "id": "sec3.2", "title": "▶3.2 方法二：香港或台湾网络", "type": "list", "items": ["要验证的账号：挂香港或台湾网络，用网页版登录，直到出现扫码验证窗口", "手机：装好 YouTube，登录任意一个 Gmail 账号，也挂香港或台湾网络", "用原生相机扫二维码，手机会提示跳转到 YouTube，点一下", "YouTube 里会提示发送短信，发送它", "发送成功后，再扫一次同一个二维码，显示「正在验证中」，等几分钟", "验证通过。发短信的手机号会绑定到这个账号，方便以后登录和保护账号"], "warning": "提示「扫码设备验证次数过多」：换一部手机，或换网络后再试。" },
+              {
+                "id": "sec3.3",
+                "title": "▶3.3 方法三：用 Google App 智能镜头扫码（反重力客户端专用，图文 8 步）",
+                "principle": "电脑点登录 → 手机扫二维码证明是你本人 → 手机提示「返回另一台设备」，电脑自动通过。用 Google App 扫，比用手机原生相机更不容易掉进「发国际短信」的死胡同。",
+                "preparation": ["电脑装好 Antigravity，系统默认浏览器设为 Chrome", "个人 @gmail.com 账号（年满 18 岁，别用公司或学校号）", "纯净、静态、独享的 IP，电脑和手机开同一个节点（电脑建议开 TUN 全局）", "手机装好 Google App（白底彩色 G 图标，不是 Chrome）"],
+                "steps": [
+                  { "step": 1, "title": "电脑上点蓝色按钮登录", "text": "打开 Antigravity，欢迎页一路点 Next，到登录页点中间的蓝色按钮 Sign in with Google。电脑会自动弹出 Chrome。", "image": "https://static.gshh.top/images/images/2026/11/19/f98c36db9a3645fe438a738db7df8aab.jpg" },
+                  { "step": 2, "title": "在 Chrome 里输入账号密码", "text": "填 @gmail.com 账号和密码，开了两步验证就填 6 位码，点下一步。如果弹出二维码页，继续下一步。", "image": "https://static.gshh.top/images/images/2026/11/19/53b24133b7b6c5cade18aaf3922e1fc7.jpg" },
+                  { "step": 3, "title": "停在二维码页，别关", "text": "看到「请验证您的信息以继续」和右侧二维码，保持这个页面开着。要扫你自己屏幕上实时的二维码，别扫别人发来的截图，二维码会过期。", "image": "https://static.gshh.top/images/images/2026/11/19/a1e284496806b87ab188b7b9cc17317e.jpg" },
+                  { "step": 4, "title": "手机打开 Google App，点相机图标", "text": "建议先在 App 里登录你的谷歌号，手机节点和电脑一致。点搜索框右边的相机图标（Google 智能镜头）。", "images": ["https://static.gshh.top/images/images/2026/11/19/706fb589cad6b52cfd91428fe0857cb3.jpg", "https://static.gshh.top/images/images/2026/11/19/1731dcb0d7861ab645c6f650a21eeada.jpg"] },
+                  { "step": 5, "title": "扫电脑，或选相册里的二维码截图", "text": "点「打开相机」对着电脑屏幕扫；也可以把二维码截图发到手机相册，直接选它。", "image": "https://static.gshh.top/images/images/2026/11/19/167a38391afbb43d8ed054618a28060c.jpg" },
+                  { "step": 6, "title": "点 accounts.google.com 的链接", "text": "识别后下方弹出链接卡片，点开，按提示登录谷歌账号、点确认。", "image": "https://static.gshh.top/images/images/2026/11/19/3c65986b890a382c1680117bf7389418.jpg" },
+                  { "step": 7, "title": "如果跳出「确保您始终都能登录」，补齐信息", "text": "不要跳过：填上你自己的辅助电话号码和你常用的辅助邮箱（不能和当前 Gmail 相同），点右下角蓝色按钮保存。", "image": "https://static.gshh.top/images/images/2026/11/19/553e6d7f58b7d5272fcfe5ae8175e0a1.jpg" },
+                  { "step": 8, "title": "手机显示「请返回您的另一台设备」，回电脑", "text": "电脑上的二维码页会自动通过。如果是在客户端点登录拉起的浏览器，按提示切回 Antigravity 客户端就能用。", "image": "https://static.gshh.top/images/images/2026/11/19/00e9542a1ac69b9773776d410f991386.jpg" }
+                ]
+              }
+            ],
+            "troubleshooting": [
+              { "situation": "跳到了「发送短信（Send SMS）」或提示「验证电话号码时出了问题」", "solution": "别用原生相机，改用 Google App 智能镜头（登录同一账号）重扫。也可以保持电脑二维码页不关，在另一台已登录该账号的设备上打开 g.co/verifyaccount 看能不能直接批准。" },
+              { "situation": "连续失败", "solution": "别一两分钟内连换五六个节点狂扫。连续失败两次就停下，等 24 小时，再用固定的静态独享节点试。" },
+              { "situation": "自己实在过不了", "solution": "本站有代过扫码的服务（需另外收费，一台手机只能过一次）：点这里查看。购买 100 个及以上的批发客户，可以联系我们帮忙处理。", "link": "/item/629" }
+            ]
+          },
+          {
+            "type": "chapters",
+            "blockId": "ch4",
+            "title": "🚀 第4章｜反重力（Antigravity）登录",
+            "criticalWarning": "反重力账号，不要在 Antigravity 客户端或浏览器里直接用账号密码登录。异地登录容易触发风控，账号直接失效。请用 Antigravity Tools（账号管理工具）。",
+            "sections": [
+              {
+                "id": "sec4.1",
+                "title": "▶4.1 下载 Antigravity Tools",
+                "downloadUrl": "https://github.com/lbjlaq/Antigravity-Manager/releases/latest",
+                "downloadTip": "拉到页面最下面的 Assets，按电脑选一个",
+                "osTable": [
+                  { "os": "Windows", "file": "Antigravity.Tools_…_x64-setup.exe（推荐）" },
+                  { "os": "Mac 苹果芯片（M1 到 M4）", "file": "Antigravity.Tools_…_aarch64.dmg" },
+                  { "os": "Mac Intel 芯片", "file": "Antigravity.Tools_…_x64.dmg" }
+                ],
+                "note": "不确定 Mac 是哪种芯片：左上角苹果图标 →「关于本机」，「芯片」写 Apple M 开头就是苹果芯片。页面里的 .sig、.rpm、.deb、AppImage 不用下载。",
+                "macFix": { "problem": "Mac 提示「已损坏，无法打开」", "explain": "这是苹果的安全拦截，不是软件坏了。", "command": "sudo xattr -rd com.apple.quarantine \"/Applications/Antigravity Tools.app\"" }
+              },
+              {
+                "id": "sec4.2",
+                "title": "▶4.2 添加账号（二选一）",
+                "methods": [
+                  { "name": "方法 A：有 RT 就先用 RT 导入（推荐，不用登录谷歌）", "steps": ["软件顶部点「账号管理」→ 右上角「＋」→ 选 Refresh Token", "账号类型保持「个人账号 (Personal)」，不要选企业或 GCP", "把 1// 开头的 RT 完整粘贴进大框（整条发货信息粘进去也行，软件会自动提取）", "点「确认添加」"], "image": "https://static.gshh.top/images/images/2026/11/16/bf89b7d1fdef2e3e605492b833e50280.jpg", "troubleshoot": "提示「导入失败」：确认复制完整（有开头的 1//，前后没有空格换行），选的是「个人账号」，重新粘贴一次。还不行，不要反复试，改用方法 B。" },
+                  { "name": "方法 B：账号密码授权（OAuth）", "steps": ["「账号管理」→「＋」→ 选第一个 OAuth 授权，下面保持「个人账号 (Personal)」", "点蓝色的「开始 OAuth 授权」（自动打开默认浏览器），或点「复制授权链接」，粘贴到你想用的浏览器里打开", "在浏览器里用发货的账号密码登录谷歌，看到授权页点「允许」", "看到「Authorized successfully!」就成功了，账号自动保存。没保存就点「我已授权，继续」"], "images": ["https://static.gshh.top/images/images/2026/11/16/bb98e4025e075eda2404f4ced13dd326.jpg", "https://static.gshh.top/images/images/2026/11/16/0432ffdb41258d89fb60aa1e996d834c.jpg"], "pitfalls": "授权链接一次性，必须用弹窗里最新的那条；授权过程中不要关软件和弹窗。浏览器停在打不开的页面时，把地址栏整条链接复制到软件下方「粘贴回调链接或 Code」，点「提交」。" }
+                ]
+              },
+              { "id": "sec4.3", "title": "▶4.3 切换到 Antigravity 客户端", "steps": ["回到「账号管理」列表，能看到刚添加的账号和各模型的剩余额度", "点账号右边的「切换」", "额度不对点「刷新」；账号被谷歌限制时会标记为异常"], "image": "https://static.gshh.top/images/images/2026/11/16/a63ce9f39019414fb4143cd7c7f11ede.jpg" },
+              { "id": "sec4.4", "title": "▶4.4 打开客户端使用", "steps": ["安装谷歌官方客户端：antigravity.google/download，选「Antigravity App」。Mac 要 macOS 13 以上，Windows 要 Windows 10（64 位）或 11", "点过「切换」后，完全退出再重新打开客户端（Mac 按 ⌘Q，Windows 在右下角托盘退出），正常直接就是登录状态", "客户端仍显示 Sign in：回 Antigravity Tools 再点一次「切换」，完全退出客户端再打开。不要在客户端里点 Sign in 用账号密码登录。"], "downloadUrl": "https://antigravity.google/download", "warning": "客户端和 Antigravity Tools 都要在稳定网络下用，建议开 TUN 全局模式、用美国节点、固定一个节点。能打开但无法对话、报网络或地区错误，先查 TUN 和节点。", "verificationTip": "客户端里弹「请验证您的信息以继续」：看方法三。完整版 8 步图文，也可以看《激活谷歌反重力（Antigravity）图文说明书》。", "relatedLink": "/user/help/article.13" }
+            ]
+          },
+          {
+            "type": "chapters",
+            "blockId": "ch5",
+            "title": "🛡️ 第5章｜安全设置",
+            "criticalWarning": "登录后先别改！先稳定使用 3 到 7 天（固定 IP、固定设备）再做下面的设置。新登录有观察期，太早改改不了，还容易触发风控。Ultra 成品号等新开的号更脆，商品页写 5 天的，按商品页来。",
+            "sections": [
+              { "id": "sec5.1", "title": "▶5.1 安全设置顺序（照这个顺序，密码放最后）", "type": "orderedTable", "columns": ["顺序", "做什么", "入口"], "rows": [
+                { "order": "①", "task": "登出陌生设备", "entry": "设备管理：myaccount.google.com/device-activity", "link": "https://myaccount.google.com/device-activity" },
+                { "order": "②", "task": "添加你自己的辅助邮箱（恢复邮箱）", "entry": "恢复邮箱：myaccount.google.com/recovery/email", "link": "https://myaccount.google.com/recovery/email" },
+                { "order": "③", "task": "修改 2FA（换成你自己的验证器）：图文教程见下方", "entry": "两步验证：myaccount.google.com/signinoptions/two-step-verification", "link": "https://myaccount.google.com/signinoptions/two-step-verification" },
+                { "order": "④", "task": "绑定你自己的手机号（也可用本站长效接码长期绑定）", "entry": "手机号：myaccount.google.com/phone", "link": "https://myaccount.google.com/phone" },
+                { "order": "⑤", "task": "最后才改密码", "entry": "更改密码：myaccount.google.com/signinoptions/password", "link": "https://myaccount.google.com/signinoptions/password" }
+              ], "note": "为什么先改 2FA、最后改密码？改 2FA 是为了拿到账号的绝对控制权；而环境还没稳定时改密码，最容易触发风控。" },
+              { "id": "sec5.2", "title": "▶5.2 2FA 密钥添加／修改教程（图文 5 步）", "criticalWarning": "操作过程中保留当前登录页面。不要先删除原来的身份验证器，也不要先关闭两步验证。先删再加，会要求邮箱验证码，很可能进不去。", "steps": [
+                { "step": 1, "title": "打开两步验证设置", "text": "打开 Google 安全设置，进入「安全性与登录」→「两步验证」。要求再次验证身份，就按页面提示完成。", "link": "https://myaccount.google.com/security", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075278/vdSVPeGU79Tv43Z98f5e565e54ba9c6b206a81a6b0f26.jpg" },
+                { "step": 2, "title": "进入身份验证器，点「更改身份验证器应用」", "text": "找到「身份验证器」这一行点进去，再点「更改身份验证器应用」（不是右侧的垃圾桶）。第一次添加的，点「设置身份验证器」或「添加」，后面一样。", "images": ["https://imgurloss.xqd.cn/imgurloss/20261015/1792074789/NkFaw60h1BGf9gjj19a4ffeadaea296838b10b866f5ad.jpg", "https://imgurloss.xqd.cn/imgurloss/20261015/1792075374/JBsR2TNb1XMgSnVIdcca4ba4f118051f2cfd9c32982b1.jpg"] },
+                { "step": 3, "title": "获取并保存新密钥", "text": "出现二维码后，点下方「无法扫描？」，页面会显示一串新的设置密钥。复制完整密钥并妥善保存。保留这个 Google 页面，稍后回来确认。", "images": ["https://imgurloss.xqd.cn/imgurloss/20261015/1792075531/pLQlj42ohNW89SNy50207faea54785a82cb9f10d1a6e4.jpg", "https://imgurloss.xqd.cn/imgurloss/20261015/1792075563/nS2mAjMw744vDcBQ3b7110e828643f769ae35301c26ab.jpg"] },
+                { "step": 4, "title": "用新密钥生成 6 位码", "text": "新开标签页打开 2FA 验证码工具，把新密钥粘进去，点「粘贴并生成」，再点「复制验证码」。一定要用新密钥，不能用旧密钥。", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075743/oPvGMHHOWvzgtJ6v38fb969a7b2e41fc6fc73b5a3ad50.jpg" },
+                { "step": 5, "title": "回 Google 验证并完成", "text": "切回 Google 设置页，点「下一步」，填入新密钥生成的 6 位码，点「验证」。看到「身份验证器应用已更改」就完成了。以后用新密钥生成验证码；把旧记录标记为作废。", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075420/bSE2Q6d75WGYm9AV14110b021ba9b8d29275a369c971d.jpg" }
+              ], "criticalWarning2": "极度重要：请备份并保存好 32 位 2FA 密钥！一旦丢失无法找回。由于谷歌的安全机制，这意味着你将彻底无法登录这个 Gmail 账号。" }
+            ]
+          },
+          {
+            "type": "doDontTable",
+            "blockId": "ch6",
+            "title": "🌱 第6章｜日常养号",
+            "columns": ["做", "不要做"],
+            "rows": [
+              { "do": "登录成功后先养几天，固定设备＋固定一个地区的 IP", "dont": "刚登录就大量收发邮件" },
+              { "do": "像正常用户一样用：看 YouTube / TikTok 视频（适当点赞、评论），用谷歌云端硬盘存文件", "dont": "刚首登成功就修改全部安全信息" },
+              { "do": "用浏览器无痕窗口登录", "dont": "在模拟器或不受信任的设备上登录" },
+              { "do": "每台设备登录的账号不超过 3 个", "dont": "「一个 IP 登一大堆账号」、「一台设备登一大堆账号」" },
+              { "do": "用稳定、干净、独享的 IP", "dont": "动态 IP、频繁变 IP、很多人共用的节点（如免费梯子）" },
+              { "do": "Gmail 小于 30 天时，暂时不要注册谷歌其他服务（比如谷歌广告）", "dont": "一上来就绑核心业务" }
+            ],
+            "note": "按这个方法养号一个月左右，账号在这个 IP 和设备上就会彻底稳定。账号有了稳定的设备和 IP 记录，哪怕偶尔被风控，申诉成功的概率也会高很多。",
+            "bulkTips": { "title": "批量使用的朋友", "items": ["先少量买几个测试，没问题再批量买。后面批量拿货也可能有些支持、有些不支持", "批量使用必须配足 IP，一个 IP 同时登录最多 3 个账号", "大量用户共用的 IP（如 911、免费梯子、QQ 邮箱 App 等）会连带同 IP 下的其他账号一起被风控"] }
+          },
+          {
+            "type": "chapters",
+            "blockId": "ch7",
+            "title": "👨‍👩‍👧 第7章｜进家庭组",
+            "intro": "适用：被邀请进谷歌家庭组，页面显示「地区不符」，或者进不去。",
+            "sections": [
+              { "type": "steps", "steps": [
+                { "step": 1, "title": "打开付款资料设置", "text": "用你要进组的那个谷歌号打开 payments.google.com/gp/w/home/settings。", "link": "https://payments.google.com/gp/w/home/settings" },
+                { "step": 2, "title": "划到最下面，点「关闭支付资料」", "text": "会弹出新页面要你输入密码，是为了确认是你本人，按提示操作即可。", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792055995/Gc3EEqYCmAA3l0S2972040d3d3087bd822930626d0b04.png" },
+                { "step": 3, "title": "选关闭原因", "text": "再弹出一个小窗，原因划到最下面选「其他」，点「关闭支付资料」。如果没有「其他」，用翻译软件翻成中文，或随便选一个选项，目的只是把支付资料关掉。", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792056144/MG2uRmlpcCPkL3JTd24fd51f019481b1fa130fd305f8b.png" },
+                { "step": 4, "title": "再次接收家庭组邀请", "text": "回到家庭组页面接受邀请。找不到的话，到 gmail.com 邮箱里找「有人邀请你加入家庭」的邮件，点进去点「加入」（邮件可能在垃圾箱）。" },
+                { "step": 5, "title": "用对网络", "text": "最好用越南网络尝试，没有就用美国网络。挂了越南又删了支付资料的，打开 Google Play 看右下角地区是不是越南：", "image": "https://imgurloss.xqd.cn/imgurloss/20261015/1792056495/YC7ZKIsYuarOCfVT5dadd10e17a6bdb42352a9ec52e31.png" }
+              ] }
+            ],
+            "support": { "text": "还是不行？把账号信息按格式发给在线客服，我们会联系技术手动处理，手动邀请至少要 12 到 24 小时。", "format": "邮箱号----密码----2FA 密钥", "note": "发送前请自己退出谷歌账号，重新登录确认这些信息能登录。客服不会陪你等验证码。", "warning": "关闭支付资料后，这个谷歌账号上用谷歌支付的其他订阅（例如 YouTube、Google One）可能无法续费。有重要订阅的账号，请先考虑清楚。" }
+          },
+          {
+            "type": "table",
+            "blockId": "ch8",
+            "title": "🔧 第8章｜遇到问题速查表",
+            "columns": ["情况", "怎么办", "跳转"],
+            "rows": [
+              { "situation": "登录要手机号验证", "action": "自己手机号验证，或用长效接码绑定长期手机号", "target": "ch2" },
+              { "situation": "登录要扫二维码", "action": "美国网络＋Google 全家桶，或港台网络＋YouTube", "target": "ch3" },
+              { "situation": "「无法确认是你」", "action": "换 IP 重试", "target": "ch2" },
+              { "situation": "「尝试次数过多」", "action": "等几小时，或换 IP、换设备", "target": "ch2" },
+              { "situation": "反重力客户端要求 Sign in", "action": "回 Antigravity Tools 点「切换」，完全退出客户端重开", "target": "sec4.4" },
+              { "situation": "反重力授权后账号被风控", "action": "等几天（最长接近 1 周），期间不要反复授权、反复登录", "target": "ch4" },
+              { "situation": "软件列表里账号标记异常 / 403", "action": "谷歌收紧了这个账号的反重力权限。可以让另一个号进它的家庭组，用它的额度", "target": "ch7" },
+              { "situation": "提示「Further action is required」", "action": "换稳定的美国节点，自己通过验证；代过需要另外收费，见代过扫码商品", "target": "/item/629" },
+              { "situation": "登录有 Pro，但额度是 0 / 客户端显示 Free", "action": "先在软件点「刷新」；仍不行，完成账号的年龄验证", "target": "https://myaccount.google.com/age-verification" },
+              { "situation": "软件能打开，但无法对话，或网络、地区错误", "action": "查 TUN 模式和节点，换稳定的美国节点并固定", "target": "sec4.4" },
+              { "situation": "改 2FA 改不了，要邮箱验证码", "action": "别先删旧的。按「更改身份验证器应用」的方法改，新号太早改可能不行，稳定 3 到 7 天再试", "target": "sec5.2" },
+              { "situation": "忘了 2FA 密钥", "action": "无法找回。以后一定备份", "target": "sec5.2" },
+              { "situation": "进家庭组显示地区不符", "action": "关闭支付资料，用越南或美国网络", "target": "ch7" }
+            ],
+            "beforeSupport": {
+              "title": "联系售后前，请先准备好",
+              "items": ["下单号", "账号 / 邮箱", "问题截图（截图里的密码、验证码、卡密请遮住）", "发生时间", "商品页要求录屏的，必须有从付款前开始的完整录屏"]
+            },
+            "supportPolicy": "哪些情况能售后、哪些不能：以你买的商品页里「商品怎么售后？」那一块为准。首次登录成功之后弹出的验证（人机、扫码、手机号、人脸、年龄验证、「无法确认是你」），一般属于谷歌风控，不在售后范围。本教程是帮助，不是承诺。",
+            "footer": "本文会根据实践和谷歌风控策略的变化持续更新。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a2",
+      "title": "谷歌账号出现扫码验证/人机认证处理方案",
+      "publishedAt": "2026-11-23 00:02:07",
+      "views": 2510,
+      "type": "tutorial",
+      "content": {
+        "blocks": [
+          {
+            "type": "solutions",
+            "title": "谷歌账号出现扫码验证：",
+            "solutions": [
+              { "id": "solution1", "name": "方案一", "target": "扫码验证", "steps": ["手机保持纯净的美国网络；", "手机装好 Google、YouTube、Google Play（苹果手机不用 Google Play），并全部登录任意一个谷歌账号；", "打开 Google 或手机原生相机扫描二维码；", "不成功请刷新二维码，并切换 IP 再试。"] },
+              { "id": "solution2", "name": "方案二", "target": "扫码人机验证", "steps": ["首先需要扫码人机验证的账号，挂香港/台湾梯子用网页版登录，直到提示扫码人机验证窗口", "拿你自己的手机设备，并且手机上要有油管，并登录好任何一个 Gmail 账号", "手机上面也挂香港环境，然后打开原生相机扫码这个人机验证二维码，手机界面上会提示你跳转到油管，你点击一下", "手机会自动跳转到 YouTube，然后会提示你发短信", "你发送一下，发送成功之后，再拿原生相机重新扫码这个人机验证二维码，他会提示 正在验证中 等待几分钟", "就会成功通过，并且将发信的手机号绑定为你购买的谷歌邮箱，方便后续登录以及账号安全。"] }
+            ],
+            "paidSupport": { "text": "这是谷歌正常风控，自己解决不了，我们可以帮忙处理，需要额外收费，愿意的话点我查看", "link": "/item/629", "linkText": "愿意的话点我查看" }
+          }
+        ]
+      }
+    },
+    {
+      "id": "a3",
+      "title": "ChatGPT 成品账号如何登录，如何做好账号安全设置不被盗",
+      "publishedAt": "2026-10-31 04:32:49",
+      "views": 27852,
+      "type": "video",
+      "content": {
+        "blocks": [
+          {
+            "type": "video",
+            "title": "如何登录和做安全",
+            "video": { "src": "https://static.gshh.top/mp4/video%2819%29.mp4", "type": "video/mp4", "poster": "", "width": 618, "height": 309, "controls": true },
+            "sourceLink": "https://static.gshh.top/mp4/video%2819%29.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a4",
+      "title": "Muse成品号如何更换登录邮箱（换成自己的邮箱）",
+      "publishedAt": "2026-10-21 14:04:00",
+      "views": 44855,
+      "type": "tutorial",
+      "content": {
+        "summary": "拿到 Muse 成品号后，按这篇把登录邮箱换成你自己的：登录 Muse → 添加并验证新邮箱 → 设为默认 → 删除旧邮箱。",
+        "intro": "买到 Muse 成品号后，账号的登录邮箱是我们发货时给的微软邮箱。为了长期稳定使用，建议第一次登录后，马上按这篇把登录邮箱换成你自己的邮箱。换好以后，就不用再依赖卡密里的邮箱和接码链接了。",
+        "blocks": [
+          {
+            "type": "loginMethods",
+            "items": [
+              { "id": "method1", "name": "muse 账号登录方法 1", "deliveryFormat": "账号｜密码", "text": "直接打开 muse 账号密码直接登录即可，换绑等方法和下面方法 2 中的一致" },
+              { "id": "method2", "name": "muse 账号登录方法 2", "deliveryFormat": "账号｜一串链接" }
+            ]
+          },
+          {
+            "type": "prerequisites",
+            "items": ["卡密里的微软邮箱，以及接码链接或邮箱密码：用来第一次登录 Muse；", "一个你自己长期能用、能收验证码的邮箱，比如 Gmail、QQ 邮箱、Outlook 都可以。"]
+          },
+          {
+            "type": "alert",
+            "level": "warning",
+            "text": "顺序不能乱：先添加并验证新邮箱 → 再把新邮箱设为默认 → 最后才删除旧邮箱。新邮箱没验证好、没设成默认之前，千万不要先删旧邮箱，否则可能再也登录不上。"
+          },
+          {
+            "type": "note",
+            "text": "Muse 的账号由 Meta Account 管理，换邮箱要在 Meta Account 里操作。这部分页面可能显示英文，下面按英文界面说明，括号里是中文意思。图都是示意图，手机上看不清可以点图放大。"
+          },
+          { "type": "chapters", "title": "一、用成品号登录 Muse", "steps": [
+            { "step": 1, "text": "打开 muse.ai，在「登录或创建账户」里填卡密里的微软邮箱，点「继续」。", "link": "https://muse.ai", "image": "https://static.gshh.top/images/images/2026/10/30/18bd6dfe9823dbd29855bbadb5e695ad.png", "caption": "图 1：填卡密里的邮箱（示意图，点图放大）" },
+            { "step": 2, "text": "Muse 会往这个邮箱发验证码，把它填进去，点「下一步」。验证码这样查看：", "subItems": ["卡密里有接码链接的，直接打开接码链接查看；", "卡密里没有接码链接的，用卡密里的邮箱和密码登录 outlook.com 查收。"], "link": "https://outlook.com", "image": "https://static.gshh.top/images/images/2026/10/30/355cce0c941b3b520004a8b13cb11afb.png", "caption": "图 2：输入登录验证码（示意图，点图放大）" }
+          ] },
+          { "type": "chapters", "title": "二、打开 Meta Account（账号设置）", "steps": [
+            { "step": 3, "text": "登录后，点页面左下角的菜单，再点「设置」。", "image": "https://static.gshh.top/images/images/2026/10/30/16dc2d7aa5b005d8df8f8cd19cbca4c4.png", "caption": "图 3：左下角菜单 → 设置（示意图，点图放大）" },
+            { "step": 4, "text": "在设置的「通用」里，点「Meta 账户」。", "image": "https://static.gshh.top/images/images/2026/10/30/3137b5cd767f4da178e11ee18d9f95af.png", "caption": "图 4：通用 → Meta 账户（示意图，点图放大）" },
+            { "step": 5, "text": "打开 Meta Account 首页（Home）后，点显示邮箱的那一栏。", "image": "https://static.gshh.top/images/images/2026/10/30/5c72edf0219503f396f43dd85f18f3af.png", "caption": "图 5：Meta Account 首页，点邮箱栏（示意图，点图放大）" },
+            { "step": 6, "text": "弹出「Your account」（你的账号）后，再点「Default contact info」（默认联系方式）下面的邮箱。", "image": "https://static.gshh.top/images/images/2026/10/30/b51a29fa8547e3f864368027ab642edf.png", "caption": "图 6：Your account → 点邮箱（示意图，点图放大）" }
+          ] },
+          { "type": "chapters", "title": "三、添加并验证你自己的邮箱", "steps": [
+            { "step": 7, "text": "进入「Default contact info」后，点底部蓝字「Add or edit contact info」（添加或编辑联系方式）。", "image": "https://static.gshh.top/images/images/2026/10/30/35b63718614af84db6f22a8e718cad4d.png", "caption": "图 7：Add or edit contact info（示意图，点图放大）" },
+            { "step": 8, "text": "在「Contact info」（联系方式）页面点「Add new contact info」（添加新联系方式），再在展开的选项里点「Add email」（添加邮箱）。", "image": "https://static.gshh.top/images/images/2026/10/30/a85bf37639af17789f03affc919d9cd5.png", "caption": "图 8：Add new contact info → Add email（示意图，点图放大）" },
+            { "step": 9, "text": "填你自己的邮箱，点「Next」（下一步）。如果提示这个邮箱不能用，换一个你自己的其他邮箱再试。", "image": "https://static.gshh.top/images/images/2026/10/30/acb61b96d68c1c00c0c73dc1da187b85.png", "caption": "图 9：填写你自己的邮箱（示意图，点图放大）" },
+            { "step": 10, "text": "去你的新邮箱查收 Meta 发来的确认码，填进来，点「Next」。收不到的话，先看看垃圾箱。验证成功后，页面会自动回到 Meta Account。", "image": "https://static.gshh.top/images/images/2026/10/30/6352539fca055e465eae4eecb24b9910.png", "caption": "图 10：输入确认码（示意图，点图放大）" }
+          ] },
+          { "type": "chapters", "title": "四、把新邮箱设为默认", "steps": [
+            { "step": 11, "text": "回到 Meta Account 后，照第 5、6 步，再打开一次「Default contact info」：先点邮箱栏，再在「Your account」里点邮箱。" },
+            { "step": 12, "text": "这时「Default」下面有两个邮箱。点新邮箱那一行右边的圆圈选中它，看到「Default contact point updated」（默认联系方式已更新）就设置好了。", "image": "https://static.gshh.top/images/images/2026/10/30/63557448bc61379ab45fe34a4b2250e9.png", "caption": "图 11：选中新邮箱设为默认（示意图，点图放大）" }
+          ] },
+          { "type": "chapters", "title": "五、最后删除旧邮箱", "steps": [
+            { "step": 13, "text": "还是在「Default contact info」里，点「Add or edit contact info」进入「Contact info」，然后点旧邮箱那一行，也就是卡密里的微软邮箱。", "image": "https://static.gshh.top/images/images/2026/10/30/2499838b58568c8790bf70303d5f81a4.png", "caption": "图 12：点旧邮箱这一行（示意图，点图放大）" },
+            { "step": 14, "text": "先确认页面顶部显示的是旧邮箱，再点红字「Delete email」（删除邮箱）。", "image": "https://static.gshh.top/images/images/2026/10/30/f07ee43bcaeaedd0b67832fd86103114.png", "caption": "图 13：点 Delete email（示意图，点图放大）" },
+            { "step": 15, "text": "弹出确认框，提示删除后这个邮箱就不能再用来登录、重置密码或接收通知了。确认新邮箱已经验证好、也设成默认了，再点蓝色的「Delete」。", "image": "https://static.gshh.top/images/images/2026/10/30/f0c10c6f1ebd3dbdfa17b763a83e6d05.png", "caption": "图 14：确认删除（示意图，点图放大）" },
+            { "step": 16, "text": "看到「Email deleted」（邮箱已删除）就全部完成了。以后登录 Muse，直接用你自己的新邮箱收验证码就行。", "image": "https://static.gshh.top/images/images/2026/10/30/2d44134ea049656efa7f6146641aac6c.png" }
+          ] },
+          { "type": "faq", "title": "常见问题", "items": [
+            { "question": "提示这是唯一的联系方式、删不掉旧邮箱", "answer": "说明新邮箱还没加成功。回到第三部分重新添加、验证新邮箱，设成默认后再删。" },
+            { "question": "新邮箱收不到确认码", "answer": "先看垃圾箱，等一两分钟再试；还是收不到的话，换一个邮箱。" }
+          ] }
+        ]
+      }
+    },
+    {
+      "id": "a5",
+      "title": "谷歌邮箱／Gmail账号养护教程",
+      "publishedAt": "2026-10-15 23:08:12",
+      "views": 31535,
+      "type": "tutorial",
+      "content": {
+        "blocks": [
+          { "type": "mnemonicCard", "title": "请务必牢记这段防封口诀：首次登录成功后！", "content": "在稳定的同地区IP和固定设备上正常使用【3天左右】 ➔ 再修改或添加2FA【修改密码、绑定辅助邮箱、绑定自己的验证手机（或本站长效接码）】。", "highlight": "完成这套流程，账号就彻底属于你自己了！【切记：稳定一个同地区IP使用+固定设备使用，不要乱跳IP，不然必出现手机验证或封号。】" },
+          { "type": "tips", "title": "购买新到手的Gmail，一定要注意养号，请详细阅读以下建议：", "items": [
+            { "n": 1, "text": "谷歌账号购买 到手登录成功后，请保持稳定IP（同地区IP别乱跳）。千万不要频繁更换IP和设备，更不要“一IP多账号”或“一设备多账号”批量登录！", "links": [{ "text": "谷歌账号购买", "href": "/item/155" }], "note": "本站从订单支付起 24小时内质保首登。成功登录后，请务必严格按此教程执行。" },
+            { "n": 2, "text": "首次登录成功后，不要立刻进行大量收发邮件等操作！建议先养几天。固定设备 + 稳定一个地区的IP 登录使用", "highlight": "（例如你用韩国首尔的节点，就一直用这个地区的节点）（设备也必须要固定使用，乱切设备很容易触发手机验证，等风控。）" },
+            { "n": 3, "text": "信息修改雷区警告：【再三强调：必改2FA，这样账号才属于你自己了。】不听劝，不看教程，刚首登成功就什么都不管了，或立刻修改密码或全部安全信息，导致账号触发风控封号或手机验证的，自行承担！", "faqNotes": ["【Ps：为什么要改2FA，等3天再改密码等？】改2FA是为了拿到账号绝对控制权；而首登环境未稳定时改密码极易风控，3天后再改信息，可降低风控概率。", "【Ps：相关教程】提前绑定验证手机、修改密码、重置2FA等所有疑难杂症，尽在网站导航栏【谷歌教程】置顶文章，常见问题解决方案一键直达。"] },
+            { "n": 4, "text": "日常养护：建议多观看油管/Tk视频（适当点赞与评论），使用谷歌云端硬盘储存文件等。像个正常真实用户一样去使用，以获得谷歌的安全信任。" },
+            { "n": 5, "text": "如果您有大批量的 谷歌邮箱购买 需求，务必使用多个IP地址，每个IP同时登录的账号最多不超过3个以免触发谷歌滥用检测系统导致批量封号。", "links": [{ "text": "谷歌邮箱购买", "href": "/item/155" }] },
+            { "n": 6, "text": "使用动态IP、频繁变动IP地址、或使用大量人员共享的节点IP，极易触发【手机验证、登录异常、无法验证】等风控。" }
+          ] },
+          { "type": "note", "text": "虚拟账号需要在线养号！当你帐号有了稳定的设备和IP记录，证明它是一个活跃账号，哪怕偶尔出现异常风控封号，申诉成功的概率也会非常高。按上述方法养号一个月左右，这个账号在这个IP和设备上就会彻底稳定。" },
+          { "type": "footer", "notice": "友情提示：本文更新于2026/10/15，此文章会根据实践情况与谷歌风控策略持续做更新！敬请留意关注！" }
+        ]
+      }
+    },
+    {
+      "id": "a6",
+      "title": "谷歌邮箱／Gmail账号 2FA密钥添加／修改教程",
+      "publishedAt": "2026-10-15 22:49:23",
+      "views": 31007,
+      "type": "tutorial",
+      "content": {
+        "intro": { "applicable": "适用：已经成功登录 Google，现在需要添加身份验证器，或把原来的 2FA 密钥换成新的。", "warning": "操作过程中保留当前登录页面。不要先删除原来的身份验证器，也不要先关闭两步验证。" },
+        "blocks": [
+          { "type": "steps", "title": "2FA 密钥添加／修改教程", "steps": [
+            { "step": 1, "title": "打开两步验证设置", "text": "打开 Google 安全设置，进入“安全性与登录” → “两步验证”。如果要求再次验证身份，按页面提示完成。", "link": { "text": "Google 安全设置", "href": "https://myaccount.google.com/security" }, "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075278/vdSVPeGU79Tv43Z98f5e565e54ba9c6b206a81a6b0f26.jpg", "alt": "在“安全性与登录”页面点击“两步验证”。", "caption": "在“安全性与登录”页面点击“两步验证”。" }] },
+            { "step": 2, "title": "进入身份验证器并点击更改", "text": "找到“身份验证器”，点击进入，再点击“更改身份验证器应用”。", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792074789/NkFaw60h1BGf9gjj19a4ffeadaea296838b10b866f5ad.jpg", "alt": "点击“身份验证器”这一行。", "caption": "点击“身份验证器”这一行。" }, { "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075374/JBsR2TNb1XMgSnVIdcca4ba4f118051f2cfd9c32982b1.jpg", "alt": "点击“更改身份验证器应用”，不是右侧垃圾桶。", "caption": "点击“更改身份验证器应用”，不是右侧垃圾桶。" }], "note": "如果是第一次添加，点击“设置身份验证器”或“添加”，后面的步骤相同。若两步验证尚未开启，先完成该页面的开启向导。" },
+            { "step": 3, "title": "获取并保存新密钥", "text": "出现二维码后，点击下方“无法扫描？”，页面会显示一串新的设置密钥。复制完整密钥，并妥善保存。", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075531/pLQlj42ohNW89SNy50207faea54785a82cb9f10d1a6e4.jpg", "alt": "", "caption": "" }, { "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075563/nS2mAjMw744vDcBQ3b7110e828643f769ae35301c26ab.jpg", "alt": "", "caption": "" }], "note": "保留这个 Google 设置页面，稍后还需要回来完成确认。" },
+            { "step": 4, "title": "使用新密钥生成 6 位码", "text": "新开标签页，打开 2FA 验证码工具。把刚才的新密钥复制进去，点击“粘贴并生成”，再点击“复制验证码”。", "link": { "text": "2FA 验证码工具", "href": "/2FA.html" }, "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075743/oPvGMHHOWvzgtJ6v38fb969a7b2e41fc6fc73b5a3ad50.jpg", "alt": "", "caption": "" }], "note": "此处一定要用新密钥，不能继续用旧密钥。" },
+            { "step": 5, "title": "回到 Google 验证并完成更换", "text": "切回刚才的 Google 设置页面，按提示点击“下一步”，填入新密钥生成的 6 位验证码，再点击“验证”或“下一步”。", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792075420/bSE2Q6d75WGYm9AV14110b021ba9b8d29275a369c971d.jpg", "alt": "看到“身份验证器应用已更改”等完成提示，再检查设置是否已更新。", "caption": "看到“身份验证器应用已更改”等完成提示，再检查设置是否已更新。" }], "note": "Google 确认完成后，后续使用新密钥生成验证码。保存好新密钥，再把旧记录标记为作废。" }
+          ] },
+          { "type": "criticalWarning", "title": "⚠️ 极度重要提示", "text": "请务必妥善备份并保存好您的 32 位 2FA 密钥！一旦密钥丢失将无法找回，由于谷歌极其严格的安全机制，这也意味着您将彻底无法登录该 Gmail 账号。" }
+        ]
+      }
+    },
+    {
+      "id": "a7",
+      "title": "谷歌邮箱／Gmail账号2FA/辅助邮箱登录教程",
+      "publishedAt": "2026-10-15 21:58:22",
+      "views": 30365,
+      "type": "tutorial",
+      "content": {
+        "blocks": [
+          { "type": "loginMethods", "title": "谷歌邮箱／Gmail账号登录教程", "items": [
+            { "id": "method-2fa", "title": "一、2FA 身份验证器登录教程", "applicable": "适用：已经有 Google 邮箱、密码和 2FA 密钥，准备登录账号。", "deliveryFormats": ["邮箱 --- 密码 --- 辅助邮箱 --- 2FA密钥", "邮箱 --- 密码 --- 2FA密钥"], "steps": [
+              { "step": 1, "title": "输入邮箱和密码", "text": "打开 Google 登录页面，输入邮箱，点击“下一步”，再输入密码。", "link": { "text": "Google 登录页面", "href": "https://accounts.google.com/" } },
+              { "step": 2, "title": "选择身份验证器验证码", "text": "出现两步验证时，点击“从 Google 身份验证器应用获取验证码”。切记这个身份验证器的图标，可能登录的语言环境不一样显示的名称不一样，图标是这个即可。", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792072487/QcrHcqKJPgAzs5ere377a20a8b73afd7b91d0e86c99e1.png", "alt": "QcrHcqKJPgAzs5ere377a20a8b73afd7b91d0e86c99e1.png", "caption": "" }] },
+              { "step": 3, "title": "用密钥生成验证码", "text": "保留 Google 页面，新开一个标签页，打开 2FA 验证码工具。复制这个账号的密钥，点击“粘贴并生成”。如果不能自动粘贴，在输入框中按 Ctrl+V 粘贴，再按 Enter。确认工具显示的是你刚复制的密钥。", "link": { "text": "2FA 验证码工具", "href": "/2FA.html" }, "subItems": ["出现 6 位数字后，点击“复制验证码”。倒计时快结束时，等下一组数字出现再复制。", "如果你已经在手机身份验证器中添加了这个账号，也可以直接使用 App 中的当前验证码。"] },
+              { "step": 4, "title": "回到 Google 填入 6 位码", "text": "切回 Google 验证页面，填入刚复制的 6 位数字，点击“下一步”。这里填验证码，不是那一长串密钥。", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792072539/gvH9sYzpwOAdGngvf9396576628d6a01d8305f681034c.png", "alt": "gvH9sYzpwOAdGngvf9396576628d6a01d8305f681034c.png", "caption": "" }] }
+            ], "note": "进入目标账号或邮箱后，就完成登录了。如果 Google 继续要求验证手机，可自行绑定自己的验证手机，或者购买本站长效接码验证。" },
+            { "id": "method-recovery-email", "title": "二、部分账号可能需要辅助邮箱登录（教程）：", "deliveryFormat": "邮箱 --- 密码 ---- 辅助邮箱", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792072590/2ewZEmiAUJWLSDfP08a1047f97bd9f5577bd660418b4d.png", "alt": "2ewZEmiAUJWLSDfP08a1047f97bd9f5577bd660418b4d.png", "caption": "" }], "text": "正常账号密码登录：然后选择第三项确认辅助邮箱，即可登录成功。" }
+          ] }
+        ]
+      }
+    },
+    {
+      "id": "a8",
+      "title": "进家庭组的时候显示地区不符怎么办？",
+      "publishedAt": "2026-10-15 17:32:04",
+      "views": 29467,
+      "type": "tutorial",
+      "content": {
+        "scenario": "被邀请进谷歌家庭组，页面显示「地区不符」",
+        "blocks": [
+          { "type": "steps", "steps": [
+            { "step": 1, "text": "用你要进组的谷歌号点开下面的链接", "link": "https://payments.google.com/gp/w/home/settings" },
+            { "step": 2, "text": "点进去后划到最下面，点击关闭支付资料", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792055995/Gc3EEqYCmAA3l0S2972040d3d3087bd822930626d0b04.png", "alt": "Gc3EEqYCmAA3l0S2972040d3d3087bd822930626d0b04.png", "width": 426, "height": 284 }] },
+            { "step": 3, "text": "他会弹出一个新的页面，让你输入密码或者输入信息之类的东西，总之目的就是确认是你本人在操作，你按照页面提示操作即可。" },
+            { "step": 4, "text": "再然后就会在上图的这个窗口再弹出一个小窗，如下图", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792056144/MG2uRmlpcCPkL3JTd24fd51f019481b1fa130fd305f8b.png", "alt": "MG2uRmlpcCPkL3JTd24fd51f019481b1fa130fd305f8b.png", "width": 448, "height": 377 }] },
+            { "step": 5, "text": "关闭支付资料的原因，划到最下面选择其他，然后点击关闭支付资料即可。", "note": "ps：亲爱的，别和我说没有“其他”选项，请你用翻译软件翻译成中文，或者你所在国家的语言，因为你看不懂外语。或者你随便爱选哪个选项就去选哪个选项都行。总之这一步的目的就是关闭支付资料。" }
+          ] },
+          { "type": "note", "blockId": "afterClose", "text": "这个时候请再次去家庭组的页面接收邀请，也别告诉我你不知道家庭组的页面在哪。不知道的话，邮箱 gmail.com，找到有人给你发起了家庭这条邮件，点进去点加入也行。", "networkTip": "最好用越南的梯子尝试，如果没有越南梯子，就挂美国梯子。" },
+          { "type": "steps", "blockId": "verifyRegion", "text": "如果挂了越南，然后又删除了支付资料，请你打开 google play 的位置，如下图，看下右下角是不是越南。", "images": [{ "src": "https://imgurloss.xqd.cn/imgurloss/20261015/1792056495/YC7ZKIsYuarOCfVT5dadd10e17a6bdb42352a9ec52e31.png", "alt": "YC7ZKIsYuarOCfVT5dadd10e17a6bdb42352a9ec52e31.png", "width": 580, "height": 310 }] },
+          { "type": "support", "blockId": "fallback", "text": "最后如果还不行的话，请你按照如下格式发送账号信息给我们在线客服，我们会联系技术帮你手动处理。技术手动邀请要至少 12-24 小时。", "format": "邮箱号----密码----2fa 密钥", "requirements": ["请自己退出谷歌账号，重新登录确认用你提供的信息能登录上。节约我们共同的时间，感谢你。", "本店不接受等你发送验证码，客户特别多，没有空等你发验证码，我们登录之类的。如果害怕我们盗你号，请从一开始就不要下单！！！"] }
+        ]
+      }
+    },
+    {
+      "id": "a9",
+      "title": "如何免手续费在卡网买东西（不用翻墙，但要实名买u来付）",
+      "publishedAt": "2026-09-09 13:49:53",
+      "views": 59615,
+      "type": "video",
+      "content": {
+        "blocks": [
+          { "type": "video", "title": "如何免手续费在卡网买东西（不用翻墙，但要实名买u来付）", "video": { "src": "https://imgurloss.xqd.cn/imgurloss/20260909/1788932898/px2FR1ovl3GlqWnDc69d4f557781b08e16c0e658d562c.mp4", "type": "video/mp4", "poster": "", "width": "100%", "height": "100%", "controls": true }, "sourceLink": "https://imgurloss.xqd.cn/imgurloss/20260909/1788932898/px2FR1ovl3GlqWnDc69d4f557781b08e16c0e658d562c.mp4" }
+          
+        ]
+      }
+    }
+  ]
+}

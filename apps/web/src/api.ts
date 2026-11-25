@@ -80,6 +80,7 @@ export type CaptchaAction = 'login' | 'emailRegisterCaptcha'
 export type Challenge = { token: string; background: string; piece: string; width: number; height: number; piece_width: number; piece_top: number; expires_in: number }
 export type CaptchaAnswer = { action: CaptchaAction; captcha_challenge: string; captcha_offset: number; captcha_elapsed: number }
 export type CaptchaProof = { captcha_proof: string; action: string; expires_in: number }
+export type LoginResult = { emailRequired: false } | { emailRequired: true; challenge: string; email: string }
 export type Order = { trade_no: string; amount: number; create_time: string; status: number; commodity?: { name: string } }
 export type AfterSale = { trade_no: string; notice: string; email_notice: string; is_guest_order: boolean; can_apply: boolean; reason: string }
 export type Device = { id: string; ip: string; user_agent: string; issued_at: number; last_seen_at: number; expires_at: number; current: boolean }
@@ -110,11 +111,28 @@ export const getChallenge = (action: CaptchaAction) => data({ method: 'GET', url
 export const verifyChallenge = (answer: CaptchaAnswer) => post('/user/captcha/verify', answer, isProof)
 export const sendRegistrationCode = (email: string, answer: CaptchaAnswer, proof: string) => post('/user/api/authentication/emailRegisterCaptcha', { captcha_challenge: answer.captcha_challenge, captcha_offset: answer.captcha_offset, captcha_elapsed: answer.captcha_elapsed, captcha_proof: proof, email }, list)
 export const register = (username: string, password: string, email: string, emailCaptcha: string) => post('/user/api/authentication/register', { username, password, email, email_captcha: emailCaptcha }, list)
-export const login = async (username: string, password: string, answer: CaptchaAnswer, proof: string, remember: boolean) => {
-  const result = await post('/user/api/authentication/login', { username, password, remember: remember ? 1 : undefined, captcha_challenge: answer.captcha_challenge, captcha_offset: answer.captcha_offset, captcha_elapsed: answer.captcha_elapsed, captcha_proof: proof }, (_): _ is unknown => true)
+function loginResponse(body: unknown): LoginResult {
+  if (!record(body) || typeof body.code !== 'number') throw new ApiError('Invalid server response')
+  if (body.code === 202) {
+    const details = body.data
+    if (!record(details) || details.emailRequired !== true || typeof details.challenge !== 'string' || !details.challenge || typeof details.email !== 'string') throw new ApiError('Invalid server response')
+    return { emailRequired: true, challenge: details.challenge, email: details.email }
+  }
+  if (body.code !== 200) throw new ApiError(typeof body.msg === 'string' ? body.msg : 'Request failed', body.code)
+  return { emailRequired: false }
+}
+function refreshSession() {
   clearSessionToken()
   void csrfToken().catch(() => undefined)
+}
+export const login = async (username: string, password: string, answer: CaptchaAnswer, proof: string, remember: boolean): Promise<LoginResult> => {
+  const result = await siteRequest({ method: 'POST', url: '/user/api/authentication/login', data: form({ username, password, remember: remember ? 1 : undefined, captcha_challenge: answer.captcha_challenge, captcha_offset: answer.captcha_offset, captcha_elapsed: answer.captcha_elapsed, captcha_proof: proof }) }, loginResponse)
+  if (!result.emailRequired) refreshSession()
   return result
+}
+export const verifyLoginEmail = async (challenge: string, code: string) => {
+  await data({ method: 'POST', url: '/user/api/authentication/loginVerify', data: form({ challenge, email_code: code }) }, (value): value is object | null | undefined => value == null || typeof value === 'object')
+  refreshSession()
 }
 
 export const queryOrders = (keywords: string, pageNumber = 1) => post('/user/api/index/query', { keywords, page: pageNumber, limit: 10 }, isOrderPage).then(safeOrderPage)

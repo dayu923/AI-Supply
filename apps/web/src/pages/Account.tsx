@@ -9,7 +9,7 @@ type Tab = 'devices' | 'operations' | 'translation' | 'ipLookup'
 function Devices() {
   const { t } = useServiceText()
   const query = useQuery({ queryKey: ['devices'], queryFn: getDevices, retry: false, gcTime: 0 })
-  return <Result loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={query.data?.list.length === 0}>
+  return <Result list loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={query.data?.list.length === 0}>
     <Card className="service-card"><div className="result-list">{query.data?.list.map(device => <div className="service-row" key={device.id}><strong>{device.current ? t.currentDevice : t.otherDevice}</strong><span>{t.ip}: {device.ip}</span><small>{device.user_agent}</small></div>)}</div></Card>
   </Result>
 }

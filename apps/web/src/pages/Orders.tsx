@@ -26,7 +26,7 @@ function SearchOrders() {
   function submit(event: FormEvent) { event.preventDefault(); setPage(1); setSubmitted(keyword.trim()) }
   return <>
     <form className="service-form inline-form" onSubmit={submit}><label>{t.searchKeyword}<input required value={keyword} onChange={event => setKeyword(event.target.value)} /></label><button className="button-primary">{t.search}</button></form>
-    {submitted && <Result loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={page === 1 && query.data?.list.length === 0}>
+    {submitted && <Result list loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={page === 1 && query.data?.list.length === 0}>
       <Card className="service-card"><div className="result-count">{t.total(query.data?.total ?? 0)}</div><div className="result-list">{query.data?.list.map(order => <OrderRow key={order.trade_no} order={order} t={t} />)}</div><div className="pagination"><button disabled={page === 1} onClick={() => setPage(page - 1)}>{t.previous}</button><span>{page}</span><button disabled={page * 10 >= (query.data?.total ?? 0)} onClick={() => setPage(page + 1)}>{t.next}</button></div></Card>
     </Result>}
   </>
@@ -45,7 +45,7 @@ function AfterSaleSearch() {
 function GroupBuys() {
   const { t } = useServiceText()
   const query = useQuery({ queryKey: ['group-buys'], queryFn: getGroupBuys, retry: false, gcTime: 0 })
-  return <Result loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={query.data?.length === 0}><CountCard count={query.data?.length ?? 0} note={t.readOnlyList} /></Result>
+  return <Result list loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={query.data?.length === 0}><CountCard count={query.data?.length ?? 0} note={t.readOnlyList} /></Result>
 }
 
 function RechargeMethods() {
@@ -56,7 +56,7 @@ function RechargeMethods() {
 
 export function Orders() {
   const session = useSession()
-  return <Result loading={session.isPending} error={session.error} retry={() => void session.refetch()}><OrdersContent /></Result>
+  return <Result list loading={session.isPending} error={session.error} retry={() => void session.refetch()}><OrdersContent /></Result>
 }
 
 function OrdersContent() {

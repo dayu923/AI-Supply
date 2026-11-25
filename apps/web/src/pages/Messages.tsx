@@ -16,7 +16,7 @@ export function Messages() {
     <Heading title={t.messagesTitle} intro={t.messagesIntro} />
     <Tabs active={status} onChange={next => { setStatus(next); setPage(1) }} items={[{ key: 'unread', label: t.unread }, { key: 'read', label: t.read }]} />
     <form className="service-form inline-form" onSubmit={submit}><label>{t.searchMessage}<input value={keyword} onChange={event => setKeyword(event.target.value)} /></label><button className="button-primary">{t.searchMessages}</button></form>
-    <Result loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={page === 1 && query.data?.list.length === 0}>
+    <Result list loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={page === 1 && query.data?.list.length === 0}>
       <Card className="service-card"><strong>{t.messageCount(query.data?.total ?? 0)}</strong><p className="muted-note">{t.messageItemsUnknown}</p><div className="pagination"><button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>{t.previous}</button><span>{page}</span><button type="button" disabled={page * 10 >= (query.data?.total ?? 0)} onClick={() => setPage(page + 1)}>{t.next}</button></div></Card>
     </Result>
   </>

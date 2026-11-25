@@ -21,8 +21,9 @@ export function Tabs<T extends string>({ items, active, onChange }: { items: { k
   return <div className="service-tabs" role="group" aria-label={t.sections}>{items.map(item => <motion.button type="button" key={item.key} aria-pressed={active === item.key} onClick={() => onChange(item.key)} whileTap={{ scale: .95 }}>{active === item.key && <motion.span className="tab-indicator" layoutId="service-tab" transition={{ type: 'spring', stiffness: 430, damping: 40 }} />}{item.label}</motion.button>)}</div>
 }
 
-export function Result({ loading, error, retry, children, empty = false, emptyText }: { loading: boolean; error: unknown; retry: () => void; children: ReactNode; empty?: boolean; emptyText?: string }) {
+export function Result({ loading, error, retry, children, empty = false, emptyText, list = false }: { loading: boolean; error: unknown; retry: () => void; children: ReactNode; empty?: boolean; emptyText?: string; list?: boolean }) {
   const { locale, t } = useServiceText()
+  if (loading && list) return <Card className="service-card list-skeleton"><div role="status" aria-label={t.loading}><div className="skeleton-line skeleton-heading" aria-hidden="true" />{Array.from({ length: 3 }, (_, index) => <div className="skeleton-row" aria-hidden="true" key={index}><span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line" /></div>)}</div></Card>
   if (loading) return <Card className="result-state" ><p role="status">{t.loading}</p></Card>
   if (error) return <Card className="result-state"><p role="alert">{locale === 'zh' && error instanceof ApiError ? error.message : t.error}</p><button className="button-primary" onClick={retry}>{t.retry}</button>{error instanceof ApiError && (error.code === 401 || /登录|会话过期|sign in|session/i.test(error.message)) && <Link to="/auth">{t.signIn}</Link>}</Card>
   if (empty) return <Card className="result-state"><p>{emptyText ?? t.empty}</p></Card>
@@ -33,7 +34,7 @@ export function PagedList<T>({ id, load, renderItem, note }: { id: string; load:
   const { t } = useServiceText()
   const [page, setPage] = useState(1)
   const query = useQuery({ queryKey: [id, page], queryFn: () => load(page), retry: false, gcTime: 0 })
-  return <Result loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={page === 1 && query.data?.list.length === 0}>
+  return <Result list loading={query.isPending} error={query.error} retry={() => void query.refetch()} empty={page === 1 && query.data?.list.length === 0}>
     <Card className="service-card">
       <div className="result-count">{t.total(query.data?.total ?? 0)}</div>
       {renderItem ? <div className="result-list">{query.data?.list.map(renderItem)}</div> : <p className="muted-note">{note ?? t.readOnlyList}</p>}

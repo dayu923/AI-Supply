@@ -111,7 +111,29 @@ test('login accepts a successful response even when data is null', async () => {
   api.client.defaults.adapter = async config => ({ config, status: 200, statusText: 'OK', headers: {}, data: { code: 200, msg: '登录成功', data: null } })
   try {
     const answer = { action: 'login', captcha_challenge: 'challenge', captcha_offset: 72, captcha_elapsed: 450 }
-    assert.equal(await api.login('person', 'password', answer, 'proof', false), null)
+    assert.deepEqual(await api.login('person', 'password', answer, 'proof', false), { emailRequired: false })
+  } finally {
+    api.client.defaults.adapter = originalAdapter
+    globalThis.document = originalDocument
+    api.clearSessionToken()
+  }
+})
+
+test('login returns an email challenge and verifies the submitted code', async () => {
+  const originalAdapter = api.client.defaults.adapter
+  const originalDocument = globalThis.document
+  const calls = []
+  globalThis.document = { querySelector: () => ({ content: 'test-csrf' }) }
+  api.client.defaults.adapter = async config => {
+    calls.push({ url: config.url, form: Object.fromEntries(new URLSearchParams(config.data)) })
+    const data = config.url.endsWith('/loginVerify') ? { code: 200, data: [] } : { code: 202, data: { emailRequired: true, challenge: 'email-challenge', email: 'z***@example.test' } }
+    return { config, status: 200, statusText: 'OK', headers: {}, data }
+  }
+  try {
+    const answer = { action: 'login', captcha_challenge: 'slider', captcha_offset: 72, captcha_elapsed: 450 }
+    assert.deepEqual(await api.login('person', 'password', answer, 'proof', false), { emailRequired: true, challenge: 'email-challenge', email: 'z***@example.test' })
+    await api.verifyLoginEmail('email-challenge', '123456')
+    assert.deepEqual(calls[1], { url: '/user/api/authentication/loginVerify', form: { challenge: 'email-challenge', email_code: '123456' } })
   } finally {
     api.client.defaults.adapter = originalAdapter
     globalThis.document = originalDocument
