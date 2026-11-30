@@ -1,0 +1,95 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  sessions     Session[]
+  quotes       Quote[]
+  orders       Order[]
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  @@index([userId])
+}
+
+model Product {
+  id           Int     @id
+  upstreamCode String  @unique
+  categoryId   Int
+  categoryName String
+  name         String
+  cover        String?
+  price        Decimal @db.Decimal(18, 2)
+  published    Boolean @default(false)
+  quotes       Quote[]
+}
+
+model Quote {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id])
+  code      String
+  name      String
+  quantity  Int
+  cost      Decimal  @db.Decimal(18, 6)
+  total     Decimal  @db.Decimal(18, 2)
+  currency  String
+  expiresAt DateTime
+  order     Order?
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  PAID
+  RECONCILING
+  DELIVERED
+  REVIEW
+}
+
+model Order {
+  id            String      @id @default(uuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id])
+  quoteId       String      @unique
+  quote         Quote       @relation(fields: [quoteId], references: [id])
+  key           String
+  status        OrderStatus @default(AWAITING_PAYMENT)
+  requestNo     String      @unique
+  tradeNo       String?     @unique
+  delivery      String?
+  createdAt     DateTime    @default(now())
+  expiresAt     DateTime
+  nextCheck     DateTime    @default(now())
+  payment       Payment?
+  @@unique([userId, key])
+  @@index([status, nextCheck])
+}
+
+model Payment {
+  id          String  @id @default(uuid())
+  orderId     String  @unique
+  order       Order   @relation(fields: [orderId], references: [id])
+  key         String
+  reference   String? @unique
+  paidAt      DateTime?
+}
+
+model PaymentEvent {
+  id          String   @id
+  digest      String
+  receivedAt  DateTime @default(now())
+}

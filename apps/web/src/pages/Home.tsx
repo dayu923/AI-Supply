@@ -33,11 +33,19 @@ function ProductCard({ product, index, categoryId, t }: { product: Product; inde
       <span className="product-kicker">{t.digitalProduct}</span>
       <h3 title={product.name}><Link to={to}>{product.name}</Link></h3>
       <div className="product-bottom">
-        <div className="price-group"><span>{t.priceLabel}</span><strong className="price"><small>¥</small>{product.price}</strong></div>
+        <div className="price-group"><span>{t.priceLabel}</span><strong className="price"><small>{product.currency}</small>{product.price}</strong></div>
         <Link to={to} aria-label={t.productNotice(product.name)} className="product-action">{t.viewProduct} <ArrowUpRight aria-hidden="true" /></Link>
       </div>
     </div>
   </Card></motion.div>
+}
+
+function ProductSkeletons() {
+  return <div className="product-grid" aria-hidden="true">
+    {Array.from({ length: 6 }, (_, index) => <div className="product-motion" key={index}>
+      <Card className="product-card product-skeleton"><div className="product-cover" /><span /><span /></Card>
+    </div>)}
+  </div>
 }
 
 export function Home() {
@@ -79,10 +87,13 @@ export function Home() {
         <div><span className="section-kicker">{t.catalogKicker}</span><h2 id="catalog-title">{t.catalogFirst}</h2><p>{t.catalogBody}</p>{locale === 'en' && <p className="source-language-note">{t.sourceNames}</p>}</div>
         <input className="product-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={t.searchProducts} aria-label={t.searchProducts} />
       </div>
-      {categoriesQuery.isLoading ? <div className="category-loading" role="status">{t.loadingCategories}</div> : categoriesQuery.isError ? <Status title={t.categoriesError} detail={t.categoriesErrorDetail} retryLabel={t.retry} retry={() => void categoriesQuery.refetch()} /> : categories.length === 0 ? <Status title={t.categoriesEmpty} detail={t.categoriesEmptyDetail} /> : <>
+      {categoriesQuery.isPending ? <div role="status" aria-label={t.loadingCategories}>
+        <div className="category-list category-skeleton" aria-hidden="true">{Array.from({ length: 4 }, (_, index) => <span key={index} />)}</div>
+        <ProductSkeletons />
+      </div> : categoriesQuery.isError ? <Status title={t.categoriesError} detail={t.categoriesErrorDetail} retryLabel={t.retry} retry={() => void categoriesQuery.refetch()} /> : categories.length === 0 ? <Status title={t.categoriesEmpty} detail={t.categoriesEmptyDetail} /> : <>
         <div className="category-scroll"><div className="category-list" role="group" aria-label={t.categoriesLabel}>{categories.map(category => <motion.button type="button" key={category.id} className={selected?.id === category.id ? 'category active' : 'category'} onClick={() => { select(category.id); setSearch('') }} aria-pressed={selected?.id === category.id} whileTap={{ scale: .96 }}>{category.name}</motion.button>)}</div></div>
         <div className="catalog-meta"><strong>{selected?.name}</strong><span>{t.productsCount(search ? visibleProducts.length : productsQuery.data?.length ?? selected?.commodity_count ?? 0)}</span></div>
-        {productsQuery.isLoading ? <div className="product-grid" role="status" aria-label={t.loadingProducts}>{Array.from({ length: 6 }, (_, index) => <Card key={index} className="product-skeleton"><div /><span /><span /></Card>)}</div> : productsQuery.isError ? <Status title={t.productsError} detail={t.productsErrorDetail} retryLabel={t.retry} retry={() => void productsQuery.refetch()} /> : visibleProducts.length ? <div className="product-grid">{visibleProducts.map((product, index) => <ProductCard key={product.id} product={product} categoryId={selected.id} index={index} t={t} />)}</div> : <Status title={search ? t.searchEmpty : t.productsEmpty} detail={search ? t.searchEmptyDetail : t.productsEmptyDetail} />}
+        {productsQuery.isPending ? <div role="status" aria-label={t.loadingProducts}><ProductSkeletons /></div> : productsQuery.isError ? <Status title={t.productsError} detail={t.productsErrorDetail} retryLabel={t.retry} retry={() => void productsQuery.refetch()} /> : visibleProducts.length ? <div className="product-grid">{visibleProducts.map((product, index) => <ProductCard key={product.id} product={product} categoryId={selected.id} index={index} t={t} />)}</div> : <Status title={search ? t.searchEmpty : t.productsEmpty} detail={search ? t.searchEmptyDetail : t.productsEmptyDetail} />}
       </>}
     </section>
     <div className="home-back-top"><a href="#top">{t.backToTop} <ArrowUp aria-hidden="true" /></a></div>

@@ -7,9 +7,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/user/api': { target: 'https://dayuai.shop', changeOrigin: true, cookieDomainRewrite: '' },
-      '/user/captcha': { target: 'https://dayuai.shop', changeOrigin: true, cookieDomainRewrite: '' },
-      '/user/dashboard/index': { target: 'https://dayuai.shop', changeOrigin: true, cookieDomainRewrite: '' },
+      '/api/v1': { target: 'http://127.0.0.1:3000' },
     },
   },
 })

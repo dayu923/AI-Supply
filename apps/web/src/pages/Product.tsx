@@ -1,64 +1,72 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type SyntheticEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, ArrowUpRight, Info, PackageOpen } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card } from '@dayu/ui'
-import { getItemPayments, getStock, getValuation } from '../api'
+import { ApiError, request, type Order } from '../api'
 import { coverUrl, getProducts } from '../catalog'
-import { zh } from '../serviceCopy'
+import { useSession } from '../session'
+import { checkoutQuantity, signInLink } from '../checkout'
 import { Heading, Result, useServiceText } from './ServicePieces'
 
-function CheckoutDialog({ t, onClose }: { t: typeof zh; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
-  return <motion.dialog ref={dialog} className="checkout-dialog" aria-labelledby="checkout-dialog-title" onCancel={(event: SyntheticEvent<HTMLDialogElement>) => { event.preventDefault(); onClose() }} onClick={(event: MouseEvent<HTMLDialogElement>) => { if (event.target === event.currentTarget) onClose() }} initial={{ opacity: 0, y: 20, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: .97 }} transition={{ duration: .22 }}>
-    <div className="checkout-dialog-content"><span className="dialog-symbol" aria-hidden="true"><Info /></span><span className="section-kicker">{t.infoKicker}</span><h2 id="checkout-dialog-title">{t.productInfoTitle}</h2><p>{t.productCheckout}</p><button type="button" className="button-primary" onClick={onClose}>{t.close}</button></div>
-  </motion.dialog>
-}
+type Quote = { quoteId: string; total: string; currency: string; expiresAt: string }
 
 export function Product() {
-  const { t } = useServiceText()
+  const { t, locale } = useServiceText()
+  const zh = locale === 'zh'
   const params = useParams()
+  const navigate = useNavigate()
+  const cache = useQueryClient()
+  const session = useSession()
   const categoryId = Number(params.categoryId)
   const itemId = Number(params.itemId)
   const valid = Number.isSafeInteger(categoryId) && categoryId > 0 && Number.isSafeInteger(itemId) && itemId > 0
-  const products = useQuery({ queryKey: ['products', categoryId], queryFn: () => getProducts(categoryId), enabled: valid, retry: false })
+  const products = useQuery({ queryKey: ['products', categoryId], queryFn: () => getProducts(categoryId), enabled: valid })
   const product = products.data?.find(item => item.id === itemId)
   const image = coverUrl(product?.cover)
-  const payments = useQuery({ queryKey: ['item-payments', itemId], queryFn: () => getItemPayments(itemId), enabled: Boolean(product), retry: false })
-  const [contact, setContact] = useState('')
-  // shortcut: SKU choices are undocumented, accept the raw option value until a product detail contract exists.
-  const [race, setRace] = useState('')
-  const [quantity, setQuantity] = useState(1)
-  const [showCheckoutInfo, setShowCheckoutInfo] = useState(false)
-  const stock = useMutation({ mutationFn: () => getStock(itemId, quantity, contact, race) })
-  const valuation = useMutation({ mutationFn: () => getValuation(itemId, quantity, contact, race) })
+  const [search] = useSearchParams()
+  const [quantity, setQuantity] = useState(() => checkoutQuantity(search.get('quantity')))
+  const [expired, setExpired] = useState(false)
+  const loginUrl = signInLink(`/product/${categoryId}/${itemId}?quantity=${quantity}`)
+  const quote = useMutation({ mutationFn: () => request<Quote>('/quotes', { productId: itemId, quantity }) })
+  const order = useMutation({
+    mutationFn: (value: Quote) => request<Order>('/orders', { quoteId: value.quoteId }, value.quoteId),
+    onSuccess: created => {
+      cache.setQueryData(['shop-orders', session.data?.id, 'detail', created.id], created)
+      void cache.invalidateQueries({ queryKey: ['shop-orders', session.data?.id, 'list'] })
+      navigate('/orders?id=' + encodeURIComponent(created.id))
+    },
+  })
+  const expiration = quote.data?.expiresAt
+  useEffect(() => {
+    if (!expiration) return
+    const timeout = window.setTimeout(() => setExpired(true), Math.max(0, Date.parse(expiration) - Date.now()))
+    return () => window.clearTimeout(timeout)
+  }, [expiration])
+  const issue = order.error ?? quote.error
+  const needsLogin = issue instanceof ApiError && issue.code === 401
+  const quoteRejected = issue instanceof ApiError && [404, 409].includes(issue.code)
+  const submissionUncertain = order.isError && !needsLogin && !quoteRejected
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!Number.isSafeInteger(quantity) || quantity < 1) return
-    stock.mutate()
-    valuation.mutate()
+    if (!session.data || order.isPending || quote.isPending || submissionUncertain) return
+    setExpired(false)
+    order.reset()
+    quote.mutate()
   }
-  return <><Heading title={t.productTitle} intro={t.productCheck} /><Link className="back-link" to="/#catalog"><ArrowLeft aria-hidden="true" /> {t.productBack}</Link>
+  return <><Heading title={t.productTitle} /><Link className="back-link" to="/#catalog">{t.productBack}</Link>
     <Result loading={products.isPending && valid} error={products.error} retry={() => void products.refetch()} empty={!valid || Boolean(products.data && !product)} emptyText={t.productMissing}>
-      {product && <div className="service-grid">
-        <Card className="service-card product-detail">
-          <div className="detail-cover"><span className="product-cover-fallback" aria-hidden="true"><span>DAYU.AI</span><PackageOpen /></span>{image && <img src={image} alt="" onError={event => { event.currentTarget.hidden = true }} />}</div>
-          <span className="section-kicker">{t.catalogKicker}</span><h2>{product.name}</h2><div className="price"><small>¥</small>{product.price}</div><p className="muted-note">{t.productCheckout}</p><motion.button type="button" className="secondary-button" onClick={() => setShowCheckoutInfo(true)} whileTap={{ scale: .96 }}>{t.productInfoButton} <ArrowUpRight aria-hidden="true" /></motion.button>
-        </Card>
-        <Card className="service-card"><h2>{t.productCheck}</h2><form className="service-form" onSubmit={submit}><label>{t.productQuantity}<input type="number" min="1" step="1" required value={quantity} onChange={event => { setQuantity(Number(event.target.value)); stock.reset(); valuation.reset() }} /></label><label>{t.productContact}<input value={contact} onChange={event => { setContact(event.target.value); stock.reset(); valuation.reset() }} /></label><small>{t.productContactHint}</small><label>{t.productOption}<input value={race} onChange={event => { setRace(event.target.value); stock.reset(); valuation.reset() }} /></label><small>{t.productOptionHint}</small><button className="button-primary" disabled={stock.isPending || valuation.isPending}>{t.productCheckButton}</button></form>
-          {valuation.data && <p>{t.productPrice}: ¥{valuation.data.price}</p>}
-          {stock.data && <p>{t.productStock}: {stock.data.stock}</p>}
-          {(stock.error || valuation.error) && <p role="alert" className="form-error">{t.error}</p>}
-        </Card>
-        <Card className="service-card"><h2>{t.productPayments}</h2><Result loading={payments.isPending} error={payments.error} retry={() => void payments.refetch()} empty={payments.data?.length === 0}><div className="payment-list">{payments.data?.map(method => <span key={method.id}>{method.name}</span>)}</div></Result></Card>
-      </div>}
+      {product && <Card className="service-card product-detail">
+        {image && <div className="detail-cover"><img src={image} alt="" onError={event => { event.currentTarget.hidden = true }} /></div>}
+        <h2>{product.name}</h2>
+        <form className="service-form" onSubmit={submit}>
+          <label>{t.productQuantity}<input type="number" min="1" max="99" step="1" required disabled={quote.isPending || order.isPending || submissionUncertain} value={quantity} onChange={event => { setQuantity(Number(event.target.value)); quote.reset(); order.reset() }} /></label>
+          {session.isSuccess && !needsLogin ? <button className="secondary-button" disabled={quote.isPending || order.isPending || submissionUncertain}>{zh ? '获取报价' : 'Get quote'}</button> : (session.isError || needsLogin) && <Link to={loginUrl}>{zh ? '登录后下单' : 'Sign in to order'}</Link>}
+          {quote.data && <><p>{quote.data.currency} {quote.data.total}</p><p>{zh ? '报价有效期至' : 'Quote expires'} {new Date(quote.data.expiresAt).toLocaleTimeString()}</p>
+            <button type="button" className="button-primary" disabled={quote.isPending || order.isPending || needsLogin || quoteRejected || (expired && !order.isError)} onClick={() => { if (quote.data) order.mutate(quote.data) }}>{order.isError && !quoteRejected ? (zh ? '重试提交' : 'Retry order') : (zh ? '确认下单' : 'Place order')}</button></>}
+          {((expired && !submissionUncertain) || quoteRejected) && <p role="status">{zh ? '报价已失效，请重新获取报价。' : 'Quote expired. Request a new quote.'}</p>}
+          {issue && !needsLogin && !quoteRejected && <p role="alert">{submissionUncertain ? (zh ? '提交结果未确认，请重试原订单。' : 'Order submission is unconfirmed. Retry the same order.') : t.error}</p>}
+        </form>
+      </Card>}
     </Result>
-    <AnimatePresence>{showCheckoutInfo && <CheckoutDialog t={t} onClose={() => setShowCheckoutInfo(false)} />}</AnimatePresence>
   </>
 }

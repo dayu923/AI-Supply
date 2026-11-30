@@ -14,6 +14,7 @@ const Account = lazy(() => import('./pages/Account').then(module => ({ default: 
 const Product = lazy(() => import('./pages/Product').then(module => ({ default: module.Product })))
 const Auth = lazy(() => import('./pages/Auth').then(module => ({ default: module.Auth })))
 const Partners = lazy(() => import('./pages/Partners').then(module => ({ default: module.Partners })))
+const HelpCenter = lazy(() => import('./pages/HelpCenter').then(module => ({ default: module.HelpCenter })))
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: 1 } } })
 
@@ -31,6 +32,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/messages" element={<Messages />} />
               <Route path="/account" element={<Account />} />
               <Route path="/partners" element={<Partners />} />
+              <Route path="/help/:articleId?" element={<HelpCenter />} />
               <Route path="*" element={<Home />} />
             </Route>
           </Routes>

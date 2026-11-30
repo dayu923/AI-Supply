@@ -1,6 +1,7 @@
 export const zh = {
   pageTitle: 'DAYU.AI · 数字商品',
   description: '浏览数字商品，查看价格、库存与支付方式。',
+  helpCenter: '帮助中心',
   home: '首页', nav: '主导航', explore: '商品目录', orders: '查订单', messages: '消息', account: '账户', partners: '代理合作', quickLinks: '快速链接', contactUs: '联系我们', contactLink: '联系方式待公布', signIn: '登录 / 注册', menu: '菜单', closeMenu: '关闭菜单',
   eyebrow: 'DAYU.AI / 数字商品', heroFirst: '查找商品，', heroSecond: '了解价格与库存。',
   heroBody: '按分类浏览商品，进入商品页查看库存、报价和可用支付方式。',
@@ -16,6 +17,7 @@ export const zh = {
 export const en: typeof zh = {
   pageTitle: 'DAYU.AI · Digital products',
   description: 'Browse digital products, prices, stock, and available payment methods.',
+  helpCenter: 'Help Center',
   home: 'Home', nav: 'Main navigation', explore: 'Products', orders: 'Orders', messages: 'Messages', account: 'Account', partners: 'Partners', quickLinks: 'Quick links', contactUs: 'Contact us', contactLink: 'Contact details coming soon', signIn: 'Sign in', menu: 'Menu', closeMenu: 'Close menu',
   eyebrow: 'DAYU.AI / DIGITAL GOODS', heroFirst: 'Find products.', heroSecond: 'Check prices and stock.',
   heroBody: 'Browse by category, then open a product to check stock, quotes, and available payment methods.',

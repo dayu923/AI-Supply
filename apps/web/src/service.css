@@ -1,5 +1,4 @@
 .service-main { width: min(100%, 1160px); min-height: calc(100vh - 220px); margin: 0 auto; padding: 38px 42px 95px; }
-.route-loading { display: grid; place-items: center; min-height: 220px; color: var(--color-muted); font-size: 13px; }
 .service-heading { padding: 25px 0 25px; }
 .service-heading h1 { margin: 11px 0; font-size: clamp(33px, 4vw, 50px); line-height: 1.18; letter-spacing: -.06em; }
 .service-heading p { max-width: 680px; margin: 0; color: var(--color-muted); font-size: 14px; line-height: 1.8; }

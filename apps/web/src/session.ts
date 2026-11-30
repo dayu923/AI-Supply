@@ -1,6 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-import { getMessages } from './api'
+﻿import { useQuery } from '@tanstack/react-query'
+import { request } from './api'
+
+export const sessionKey = ['shop-session']
 
 export function useSession() {
-  return useQuery({ queryKey: ['message-access'], queryFn: () => getMessages(), retry: false, staleTime: 0, refetchOnWindowFocus: true })
+  return useQuery({ queryKey: sessionKey, queryFn: () => request<{ id: string; email: string }>('/auth/me'), retry: false })
 }

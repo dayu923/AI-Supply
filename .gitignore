@@ -6,3 +6,6 @@ dist/
 # Raw HAR captures can contain account and session data.
 download
 download2
+
+# Backend local credentials
+apps/api/.env

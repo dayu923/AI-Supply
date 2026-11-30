@@ -5,15 +5,16 @@ import { motion } from 'framer-motion'
 import { Card, type Locale } from '@dayu/ui'
 import { ApiError, type Page } from '../api'
 import { en, zh } from '../serviceCopy'
+import { ListSkeleton } from '../Skeleton'
 
 export function useServiceText() {
   const { locale } = useOutletContext<{ locale: Locale }>()
   return { locale, t: locale === 'zh' ? zh : en }
 }
 
-export function Heading({ title, intro }: { title: string; intro: string }) {
+export function Heading({ title, intro }: { title: string; intro?: string }) {
   const { t } = useServiceText()
-  return <div className="service-heading"><span className="section-kicker">{t.sectionKicker}</span><h1>{title}</h1><p>{intro}</p></div>
+  return <div className="service-heading"><span className="section-kicker">{t.sectionKicker}</span><h1>{title}</h1>{intro && <p>{intro}</p>}</div>
 }
 
 export function Tabs<T extends string>({ items, active, onChange }: { items: { key: T; label: string }[]; active: T; onChange: (key: T) => void }) {
@@ -23,7 +24,7 @@ export function Tabs<T extends string>({ items, active, onChange }: { items: { k
 
 export function Result({ loading, error, retry, children, empty = false, emptyText, list = false }: { loading: boolean; error: unknown; retry: () => void; children: ReactNode; empty?: boolean; emptyText?: string; list?: boolean }) {
   const { locale, t } = useServiceText()
-  if (loading && list) return <Card className="service-card list-skeleton"><div role="status" aria-label={t.loading}><div className="skeleton-line skeleton-heading" aria-hidden="true" />{Array.from({ length: 3 }, (_, index) => <div className="skeleton-row" aria-hidden="true" key={index}><span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line" /></div>)}</div></Card>
+  if (loading && list) return <ListSkeleton label={t.loading} />
   if (loading) return <Card className="result-state" ><p role="status">{t.loading}</p></Card>
   if (error) return <Card className="result-state"><p role="alert">{locale === 'zh' && error instanceof ApiError ? error.message : t.error}</p><button className="button-primary" onClick={retry}>{t.retry}</button>{error instanceof ApiError && (error.code === 401 || /登录|会话过期|sign in|session/i.test(error.message)) && <Link to="/auth">{t.signIn}</Link>}</Card>
   if (empty) return <Card className="result-state"><p>{emptyText ?? t.empty}</p></Card>

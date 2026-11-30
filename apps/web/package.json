@@ -13,7 +13,7 @@
     "@dayu/ui": "workspace:*",
     "@tanstack/react-query": "^5.90.0",
     "axios": "^1.13.0",
-    "framer-motion": "workspace:*",
+    "framer-motion": "13.2.0",
     "lucide-react": "^1.77.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
