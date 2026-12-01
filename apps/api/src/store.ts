@@ -28,8 +28,24 @@ export async function session(cookie?: string) {
   return row
 }
 
+export function operators(): Array<[string, string]> {
+  const value = process.env.SHOP_OPERATORS
+  if (!value) return []
+  const entries = JSON.parse(value)
+  if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw new Error('SHOP_OPERATORS must map operator names to unique keys')
+  const result = Object.entries(entries)
+  if (!result.every(([name, key]) => /^[a-zA-Z0-9_-]{1,64}$/.test(name) && typeof key === 'string' && /^[a-f0-9]{64}$/.test(key)) ||
+      new Set(result.map(([, key]) => key)).size !== result.length) throw new Error('Invalid SHOP_OPERATORS names or keys')
+  return result as Array<[string, string]>
+}
+
 export function admin(key?: string) {
-  if (!process.env.ADMIN_KEY || !key || !compare(key, process.env.ADMIN_KEY)) throw new UnauthorizedException()
+  if (key) {
+    const operator = operators().find(([, secret]) => compare(key, secret))
+    if (operator) return operator[0]
+    if (process.env.NODE_ENV !== 'production' && process.env.ADMIN_KEY && compare(key, process.env.ADMIN_KEY)) return 'local-admin'
+  }
+  throw new UnauthorizedException()
 }
 
 export function amount(value: unknown, scale = 2) {

@@ -16,7 +16,7 @@ const handlers = {
     const result = { status: 1, delivery_status: 1, secret: 'SANDBOX-DELIVERY-' + requestNo }
     orders.set(requestNo, { found: true, trade_no: tradeNo, ...result })
     byTrade.set(tradeNo, result)
-    return { tradeNo }
+    return { tradeNo, amount: (2 * Number(fields.get('num'))).toFixed(2) }
   },
   '/shared/commodity/queryByRequest': fields => orders.get(fields.get('request_no')) ?? { found: false },
   '/shared/commodity/query': fields => byTrade.get(fields.get('tradeNo')) ?? null,

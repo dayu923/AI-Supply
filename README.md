@@ -43,7 +43,7 @@ pnpm build
 从仓库根目录分别运行模拟货源、数据库迁移、API 和前台。
 
 ```powershell
-pnpm.cmd install --frozen-lockfile
+pnpm.cmd install --frozen-lockfile --ignore-scripts
 node apps/api/scripts/mock-upstream.cjs
 ```
 
@@ -72,6 +72,24 @@ Invoke-RestMethod -Method Patch -Uri "$api/admin/products/1" -Headers $headers -
 node --env-file=apps/api/.env apps/api/scripts/settle-sandbox.cjs PAYMENT_ID 3.00 CNY demo-001
 ```
 
-当前实现的范围为默认规格商品、模拟收款、采购状态核对和文本交付。生产接入仍需确定支付服务商和币种，实现真实收退款回调、邮件验证与重置、运营账号和审计。多规格、动态字段、预选卡、预订和拼团待后续接入。沙箱采购仅允许本机模拟上游，且沙箱模式在生产环境不可启动。
+当前实现的范围为默认规格商品、模拟收款、采购状态核对和文本交付。沙箱采购仅允许本机模拟上游，且沙箱模式在生产环境不可启动。
 
-登录后会回到原商品并保留数量，确认报价后进入该笔订单详情。要在非沙箱环境开放注册和待付款订单，可明确设置 `SHOP_OPEN_REGISTRATION=1`。此开关允许邮箱密码注册，邮箱所有权验证仍待接入。真实收款和采购在生产支付适配器接入前处于关闭状态。
+启动 `pnpm dev:admin` 后，在 `http://localhost:5174/admin/` 打开后台。商品页可同步、改价、上下架并查看操作记录，订单页可按状态和订单或交易编号核对，余额页可查看签名账号余额。后台密钥只在浏览器当前页面的内存中使用。采购扣款金额取上游下单响应，超时或历史数据没有该金额时，按采购请求号或上游单号人工核对。
+
+用独立的沙箱数据库、模拟上游和沙箱 API 进行端到端验收。脚本会修改模拟商品的价格和上架状态，并写入测试订单。
+
+```sh
+node --env-file=apps/api/.env apps/api/test/sandbox-flow.cjs
+```
+
+`GET /api/v1/health` 可用于检查 API 和数据库是否就绪。
+
+### 非沙箱账户与后台配置
+
+- 配置 `SHOP_PUBLIC_URL` 为店铺的 HTTPS 地址，配置 `SHOP_EMAIL_FROM` 为 [Resend 已验证域名](https://resend.com/docs/dashboard/domains/introduction) 下的发件地址，并向 API 注入 `RESEND_API_KEY`。生产登录要求已验证邮箱，存量用户可在登录页申请验证邮件。密码重置链接有效期为 30 分钟，成功重置后旧会话失效。准备就绪后设置 `SHOP_OPEN_REGISTRATION=1`。
+- 配置 `SHOP_OPERATORS` 为以运营人员名称为键的 JSON 对象。每人使用独立的 64 位十六进制密钥，可用 `node -p "require('node:crypto').randomBytes(32).toString('hex')"` 生成。生产后台只接受实名配置的运营密钥。密钥轮换通过更新部署环境并重启 API 生效。商品同步和更新会记录到该运营人名下。
+- 默认生产 API 监听 `127.0.0.1`。同机反向代理需覆盖 `X-Forwarded-For` 为访问方 IP，以便认证接口按客户端限流。迁移前备份数据库，迁移后核对 `/api/v1/health`。用上游账号的余额和商品目录接口先做只读验收。
+
+本地如需在端到端测试中加入邮件流程，给沙箱 API 和测试脚本设置相同的 `SANDBOX_MAIL_OUTBOX`（独立的临时文件），并给 API 配置测试用的 `SHOP_PUBLIC_URL=https://example.test`、`SHOP_EMAIL_FROM=shop@example.test` 和 `RESEND_API_KEY=test-fixture`。在 `apps/api` 目录用 `node --env-file=.env --require ./test/mail-outbox.cjs dist/main.js` 启动 API。使用新建的测试数据库和临时收件文件，验收完成后清理。
+
+真实收款和真实采购在生产支付适配器接入前处于关闭状态。

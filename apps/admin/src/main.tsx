@@ -1,4 +1,6 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Operations } from './Operations'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { Brand, Card, LanguageSwitch, useLocale } from '@dayu/ui'
@@ -13,19 +15,18 @@ const sections = [
 ] as const
 
 function Dashboard({ t }: { t: typeof zh }) {
-  return <>
-    <div className="admin-intro"><div><span className="admin-kicker">{t.welcome}</span><h2>{t.introTitle}</h2><p>{t.introBody}</p></div><span className="intro-illustration" aria-hidden="true">✦</span></div>
-    <div className="admin-section-heading"><div><span>{t.plan}</span><h3>{t.next}</h3></div><span>{t.apiPending}</span></div>
-    <div className="admin-cards"><Card className="admin-card"><span className="admin-card-icon">◇</span><h4>{t.cardProducts}</h4><p>{t.cardProductsBody}</p><span className="pending">{t.pending} <b>↗</b></span></Card><Card className="admin-card"><span className="admin-card-icon">▤</span><h4>{t.cardOrders}</h4><p>{t.cardOrdersBody}</p><span className="pending">{t.pending} <b>↗</b></span></Card><Card className="admin-card"><span className="admin-card-icon">⚙</span><h4>{t.cardSettings}</h4><p>{t.cardSettingsBody}</p><span className="pending">{t.pending} <b>↗</b></span></Card></div>
-  </>
-}
-
-function PendingPage({ title, description, t }: { title: string; description: string; t: typeof zh }) {
-  return <Card className="pending-page"><span className="pending-page-symbol">✧</span><h2>{title}</h2><p>{description}{t.pendingSuffix}</p><span className="pending-pill">{t.pendingPill}</span></Card>
+  return <div className="admin-cards operations-overview">
+    {sections.slice(1).map(section => <NavLink key={section.path} to={'/' + section.path}>
+      <Card className="admin-card"><span className="admin-card-icon" aria-hidden="true">{section.icon}</span>
+        <h2>{t[section.title]}</h2><p>{t[section.description]}</p>
+      </Card>
+    </NavLink>)}
+  </div>
 }
 
 function App() {
   const [locale, setLocale] = useLocale()
+  const [accessKey, setAccessKey] = useState('')
   const t = locale === 'zh' ? zh : en
   useEffect(() => { document.title = t.pageTitle }, [t])
   const location = useLocation()
@@ -43,28 +44,28 @@ function App() {
         </NavLink>)}
       </nav>
       <div className="sidebar-bottom">
-        <div className="sidebar-note"><span>✦</span><strong>{t.building}</strong><small>{t.buildingDetail}</small></div>
         <a href="/">← {t.backToStore}</a>
       </div>
     </aside>
     <div className="admin-main">
       <header className="admin-topbar">
         <div><span>DAYU.AI</span><b>/</b><strong>{title}</strong></div>
-        <div className="topbar-actions"><LanguageSwitch locale={locale} onChange={setLocale} /><span className="environment-badge"><i /> {t.preview}</span></div>
+        <div className="topbar-actions"><LanguageSwitch locale={locale} onChange={setLocale} /></div>
       </header>
       <main className="admin-content"><div key={location.pathname} className="admin-page">
         <div className="page-heading"><span>{t.center} / {title}</span><h1>{title}</h1><p>{description}</p></div>
-        <div className="admin-alert" role="status"><span>ⓘ</span><p>{t.apiAlert}</p></div>
         <Routes>
           <Route index element={<Dashboard t={t} />} />
-          <Route path="products" element={<PendingPage t={t} title={t.products} description={t.productsPending} />} />
-          <Route path="orders" element={<PendingPage t={t} title={t.orders} description={t.ordersPending} />} />
-          <Route path="settings" element={<PendingPage t={t} title={t.settings} description={t.settingsPending} />} />
-          <Route path="*" element={<PendingPage t={t} title={t.notFound} description={t.notFoundDesc} />} />
+          <Route path="products" element={<Operations page="products" chinese={locale === 'zh'} accessKey={accessKey} setAccessKey={setAccessKey} />} />
+          <Route path="orders" element={<Operations page="orders" chinese={locale === 'zh'} accessKey={accessKey} setAccessKey={setAccessKey} />} />
+          <Route path="settings" element={<Operations page="settings" chinese={locale === 'zh'} accessKey={accessKey} setAccessKey={setAccessKey} />} />
+          <Route path="*" element={<p>{t.notFoundDesc}</p>} />
         </Routes>
       </div></main>
     </div>
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><BrowserRouter basename="/admin"><App /></BrowserRouter></React.StrictMode>)
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={queryClient}><BrowserRouter basename="/admin"><App /></BrowserRouter></QueryClientProvider></React.StrictMode>)

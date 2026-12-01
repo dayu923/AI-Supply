@@ -1,12 +1,13 @@
 import 'reflect-metadata'
-import { BadRequestException, Body, Controller, Get, Header, Headers, HttpCode, Module, NotFoundException, Param, Patch, Post, Query, RawBodyRequest, Req, Res, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Module, NotFoundException, Param, Patch, Post, Query, RawBodyRequest, Req, Res, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
-import { Prisma } from '@prisma/client'
+import { OrderStatus, Prisma } from '@prisma/client'
 import { createHmac, randomInt } from 'node:crypto'
 import type { Request, Response } from 'express'
-import { admin, amount, compare, conflict, db, decryptDelivery, derive, digest, input, session, token, unique } from './store'
+import { admin, amount, compare, conflict, db, decryptDelivery, derive, digest, input, operators, session, token, unique } from './store'
 import { upstream } from './upstream'
 import { runWorker } from './worker'
+import { mailConfigured, sendAccountLink } from './account-email'
 
 const productFields = { id: true, categoryId: true, categoryName: true, name: true, cover: true, price: true } as const
 function shopCurrency() {
@@ -23,21 +24,74 @@ const emailInput = (email: unknown) => {
   return value
 }
 
+async function passwordHash(password: string) {
+  const salt = token()
+  return salt + ':' + (await derive(password, salt, 64) as Buffer).toString('hex')
+}
+
+function accountToken(value: unknown) {
+  const code = input(value, 64, 64)
+  if (!/^[a-f0-9]{64}$/.test(code)) throw new BadRequestException('Invalid link')
+  return digest(code)
+}
+
 @Controller('auth')
 class Auth {
   @Post('register')
   async register(@Body() body: Record<string, unknown>) {
     if (process.env.SHOP_SANDBOX !== '1' && process.env.SHOP_OPEN_REGISTRATION !== '1') throw new ServiceUnavailableException('Registration is currently closed')
+    const verificationRequired = mailConfigured()
+    if (process.env.NODE_ENV === 'production' && !verificationRequired) throw new ServiceUnavailableException('Account email is unavailable')
     const email = emailInput(body?.email)
-    const password = input(body?.password, 12, 128)
-    const salt = token()
-    const hash = (await derive(password, salt, 64) as Buffer).toString('hex')
+    const hash = await passwordHash(input(body?.password, 12, 128))
+    let user
     try {
-      return await db.user.create({ data: { email, passwordHash: salt + ':' + hash }, select: { id: true, email: true } })
+      user = await db.user.create({ data: { email, passwordHash: hash }, select: { id: true, email: true } })
     } catch (error) {
       if (unique(error)) conflict()
       throw error
     }
+    if (verificationRequired) await sendAccountLink(email, 'verify')
+    return { ...user, verificationRequired }
+  }
+
+  @Post('verify/request')
+  async requestVerification(@Body('email') email: unknown) {
+    await sendAccountLink(emailInput(email), 'verify')
+    return { ok: true }
+  }
+
+  @Post('verify')
+  async verify(@Body('token') code: unknown) {
+    const now = new Date()
+    const changed = await db.user.updateMany({
+      where: { verifyHash: accountToken(code), verifyUntil: { gt: now }, emailVerifiedAt: null },
+      data: { emailVerifiedAt: now, verifyHash: null, verifyUntil: null },
+    })
+    if (!changed.count) throw new BadRequestException('Invalid or expired link')
+    return { ok: true }
+  }
+
+  @Post('reset/request')
+  async requestReset(@Body('email') email: unknown) {
+    await sendAccountLink(emailInput(email), 'reset')
+    return { ok: true }
+  }
+
+  @Post('reset')
+  async reset(@Body() body: Record<string, unknown>) {
+    const resetHash = accountToken(body?.token)
+    const hash = await passwordHash(input(body?.password, 12, 128))
+    await db.$transaction(async tx => {
+      const user = await tx.user.findUnique({ where: { resetHash }, select: { id: true, emailVerifiedAt: true } })
+      if (!user) throw new BadRequestException('Invalid or expired link')
+      const now = new Date()
+      const changed = await tx.user.updateMany({ where: { id: user.id, resetHash, resetUntil: { gt: now } },
+        data: { passwordHash: hash, resetHash: null, resetUntil: null, verifyHash: null, verifyUntil: null, emailVerifiedAt: user.emailVerifiedAt ?? now } })
+      if (!changed.count) throw new BadRequestException('Invalid or expired link')
+      await tx.session.deleteMany({ where: { userId: user.id } })
+    })
+    return { ok: true }
   }
 
   @Post('login')
@@ -47,8 +101,13 @@ class Auth {
     const [salt, expected] = user?.passwordHash.split(':') ?? ['dummy', '']
     const hash = (await derive(input(body?.password, 1, 128), salt, 64) as Buffer).toString('hex')
     if (!user || !compare(hash, expected)) throw new UnauthorizedException('Invalid credentials')
+    if ((process.env.NODE_ENV === 'production' || mailConfigured()) && !user.emailVerifiedAt) throw new ForbiddenException('Email verification required')
     const secret = token()
-    await db.session.create({ data: { tokenHash: digest(secret), userId: user.id, expiresAt: new Date(Date.now() + sessionAge * 1000) } })
+    await db.$transaction(async tx => {
+      const current = await tx.user.updateMany({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash: user.passwordHash } })
+      if (!current.count) throw new UnauthorizedException('Invalid credentials')
+      await tx.session.create({ data: { tokenHash: digest(secret), userId: user.id, expiresAt: new Date(Date.now() + sessionAge * 1000) } })
+    })
     res.setHeader('Set-Cookie', `dayu_session=${secret}; Max-Age=${sessionAge}; ${cookieFlags()}`)
     return { id: user.id, email: user.email }
   }
@@ -220,7 +279,7 @@ class Shop {
 class Operations {
   @Post('catalog/sync')
   async sync(@Headers('x-admin-key') key: string) {
-    admin(key)
+    const operator = admin(key)
     const catalog = await upstream<Array<{ id: unknown; name: string; children?: Array<{ id: unknown; code: string; name: string; cover?: string }> }>>('items')
     const rows: Array<{ id: number; upstreamCode: string; name: string; categoryId: number; categoryName: string; cover: string | null }> = []
     for (const category of catalog) {
@@ -240,6 +299,7 @@ class Operations {
         await tx.product.updateMany({ where: { id: row.id, upstreamCode: { not: row.upstreamCode } }, data: { published: false } })
         await tx.product.upsert({ where: { id: row.id }, create: { ...row, price: 0 }, update: row })
       }
+      await tx.operationAudit.create({ data: { operator, action: 'catalog.sync', details: { count: rows.length } } })
     })
     return { count: rows.length }
   }
@@ -258,27 +318,56 @@ class Operations {
 
   @Patch('products/:id')
   async publish(@Headers('x-admin-key') key: string, @Param('id') value: string, @Body() body: Record<string, unknown>) {
-    admin(key)
+    const operator = admin(key)
     const id = Number(value)
     if (!Number.isInteger(id) || id < 1 || id > 2147483647 || typeof body?.published !== 'boolean') throw new BadRequestException()
-    if (!await db.product.findUnique({ where: { id } })) throw new NotFoundException()
-    return db.product.update({ where: { id }, data: { published: body.published, price: amount(body.price) } })
+    const published = body.published
+    const price = !published && body.price === undefined ? undefined : amount(body.price)
+    return db.$transaction(async tx => {
+      const changed = await tx.product.updateMany({ where: { id }, data: { published, price } })
+      if (!changed.count) throw new NotFoundException()
+      const product = await tx.product.findUniqueOrThrow({ where: { id } })
+      await tx.operationAudit.create({ data: { operator, action: 'product.update', details: { id, published, price: product.price.toFixed(2) } } })
+      return product
+    })
+  }
+
+  @Get('audit')
+  audit(@Headers('x-admin-key') key: string) {
+    admin(key)
+    return db.operationAudit.findMany({ orderBy: { createdAt: 'desc' }, take: 100 })
   }
 
   @Get('orders')
-  orders(@Headers('x-admin-key') key: string, @Query('reference') reference?: string) {
+  orders(@Headers('x-admin-key') key: string, @Query('reference') reference?: string, @Query('status') status?: OrderStatus) {
     admin(key)
-    return db.order.findMany({ where: reference ? { OR: [{ id: reference }, { tradeNo: reference },
-      { requestNo: reference }, { payment: { reference } }, { payment: { id: reference } }] } : {},
+    if (status && !Object.values(OrderStatus).includes(status)) throw new BadRequestException('Invalid order status')
+    if (reference !== undefined && (typeof reference !== 'string' || reference.length > 128)) throw new BadRequestException('Invalid order reference')
+    return db.order.findMany({ where: { status: status || undefined, OR: reference ? [{ id: reference }, { tradeNo: reference },
+      { requestNo: reference }, { payment: { reference } }, { payment: { id: reference } }] : undefined },
       orderBy: { createdAt: 'desc' }, take: 100, omit: { delivery: true, key: true },
-      include: { payment: { omit: { key: true } }, quote: { select: { total: true, cost: true, currency: true } } } })
+      include: { payment: { omit: { key: true } }, quote: { select: { name: true, total: true, cost: true, currency: true } } } })
   }
 }
 
-@Module({ controllers: [Auth, Shop, Operations] })
+@Controller('health')
+class Health {
+  @Get()
+  async readiness() {
+    try {
+      await db.$queryRaw`SELECT 1`
+      return { ready: true }
+    } catch {
+      throw new ServiceUnavailableException('Database unavailable')
+    }
+  }
+}
+
+@Module({ controllers: [Auth, Shop, Operations, Health] })
 class App {}
 
 async function bootstrap() {
+  operators()
   if (process.env.NODE_ENV === 'production' && process.env.SHOP_SANDBOX === '1') throw new Error('Sandbox must run outside production')
   const procurement = process.env.PROCUREMENT_ENABLED === '1'
   if (procurement) {
@@ -291,6 +380,9 @@ async function bootstrap() {
   }
   await db.$connect()
   const app = await NestFactory.create(App, { rawBody: true })
+  if (process.env.NODE_ENV === 'production' && (process.env.HOST ?? '127.0.0.1') === '127.0.0.1') {
+    app.getHttpAdapter().getInstance().set('trust proxy', 'loopback')
+  }
   app.setGlobalPrefix('api/v1')
   const authAttempts = new Map<string, { count: number; until: number }>()
   const cleanup = setInterval(() => {
@@ -299,7 +391,7 @@ async function bootstrap() {
   cleanup.unref()
   app.use((req: Request, res: Response, next: () => void) => {
     res.setHeader('Cache-Control', 'no-store')
-    if (req.method === 'POST' && /^\/api\/v1\/auth\/(login|register)\/?$/i.test(req.path)) {
+    if (req.method === 'POST' && /^\/api\/v1\/auth\/(login|register|verify|reset)(\/request)?\/?$/i.test(req.path)) {
       if (!req.is('application/json')) return res.status(415).json({ message: 'JSON required' })
       const ip = req.ip ?? 'unknown'
       const now = Date.now()

@@ -29,21 +29,32 @@ test('ambiguous purchase is looked up with the original number and never resent'
     },
   } }
   const calls = []
+  let valuationUnavailable = true
   t.mock.method(upstream, 'upstream', async (endpoint, fields) => {
     calls.push(endpoint)
-    if (endpoint === 'valuation') return { price: '2.00' }
+    if (endpoint === 'valuation') {
+      assert.equal(row.status, 'PAID')
+      if (valuationUnavailable) throw new Error('Quote unavailable')
+      return { price: '2.00' }
+    }
     assert.equal(fields.request_no, requestNo)
-    if (endpoint === 'trade') throw new Error('Connection lost')
-    if (calls.length === 3) return { found: false }
+    if (endpoint === 'trade') {
+      assert.equal(row.status, 'RECONCILING')
+      throw new Error('Connection lost')
+    }
+    if (calls.length === 4) return { found: false }
     return { found: true, trade_no: 'upstream-1', status: 1, delivery_status: 1, secret: 'sample-delivery' }
   })
 
   await runWorker()
-  assert.equal(row.status, 'RECONCILING')
+  assert.equal(row.status, 'PAID')
+  valuationUnavailable = false
   await runWorker()
   assert.equal(row.status, 'RECONCILING')
   await runWorker()
-  assert.deepEqual(calls, ['valuation', 'trade', 'queryByRequest', 'queryByRequest'])
+  assert.equal(row.status, 'RECONCILING')
+  await runWorker()
+  assert.deepEqual(calls, ['valuation', 'valuation', 'trade', 'queryByRequest', 'queryByRequest'])
   assert.equal(row.status, 'DELIVERED')
   assert.equal(row.tradeNo, 'upstream-1')
   assert.notEqual(row.delivery, 'sample-delivery')

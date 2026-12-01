@@ -10,8 +10,9 @@ export async function runWorker() {
   for (const order of orders) {
     const nextCheck = new Date(Date.now() + 120_000)
     const claimed = await db.order.updateMany({ where: { id: order.id, status: order.status, nextCheck: order.nextCheck },
-      data: { status: 'RECONCILING', nextCheck } })
+      data: { nextCheck } })
     if (!claimed.count) continue
+    const claim = { id: order.id, status: order.status, nextCheck }
     const where = { id: order.id, status: 'RECONCILING' as const, nextCheck }
 
     let tradeNo = order.tradeNo
@@ -19,7 +20,7 @@ export async function runWorker() {
       if (order.status === 'PAID') {
         const { quote } = order
         if (!quote.product.published || quote.product.upstreamCode !== quote.code) {
-          await db.order.updateMany({ where, data: { status: 'REVIEW' } })
+          await db.order.updateMany({ where: claim, data: { status: 'REVIEW' } })
           continue
         }
         const fields = { num: quote.quantity, card_id: 0 }
@@ -29,19 +30,23 @@ export async function runWorker() {
           increased = amount(valuation?.price, 6).gt(quote.cost)
         } catch {
           // No trade request was sent. A later worker can retry the price check.
-          await db.order.updateMany({ where, data: { status: 'PAID' } })
           continue
         }
         if (increased) {
-          await db.order.updateMany({ where, data: { status: 'REVIEW' } })
+          await db.order.updateMany({ where: claim, data: { status: 'REVIEW' } })
           continue
         }
-        const result = await upstream<{ tradeNo?: unknown }>('trade', {
+        // Persist the dispatch boundary before making a call that may debit the account.
+        const dispatch = await db.order.updateMany({ where: claim, data: { status: 'RECONCILING' } })
+        if (!dispatch.count) continue
+        const result = await upstream<{ tradeNo?: unknown; amount?: unknown }>('trade', {
           ...fields, shared_code: quote.code, device: 0, request_no: order.requestNo,
         })
         if (typeof result?.tradeNo === 'string' && result.tradeNo) {
           tradeNo = result.tradeNo
-          await db.order.updateMany({ where, data: { tradeNo } })
+          let procurementAmount
+          try { procurementAmount = amount(result.amount, 6) } catch { /* The trade number remains usable for reconciliation. */ }
+          await db.order.updateMany({ where, data: { tradeNo, procurementAmount } })
         }
       }
 

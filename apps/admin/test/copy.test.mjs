@@ -4,6 +4,6 @@ import { zh, en } from '../src/copy.ts'
 
 test('both admin languages cover the same interface messages', () => {
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
-  assert.match(en.apiAlert, /no sample data/)
+  assert.match(en.productsDesc, /Sync upstream products/)
   assert.equal(en.dashboard, 'Dashboard')
 })
