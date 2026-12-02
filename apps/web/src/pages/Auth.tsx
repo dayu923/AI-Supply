@@ -1,99 +1,179 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ApiError, request } from '../api'
-import { sessionKey } from '../session'
-import { checkoutReturn } from '../checkout'
-import { useServiceText } from './ServicePieces'
+import { ApiError, request } from '../lib/api'
+import { sessionKey } from '../lib/session'
+import { checkoutReturn } from '../lib/checkout'
+import { useServiceText } from '../components/ServicePieces'
 
 export function Auth() {
-  const { locale } = useServiceText()
-  const zh = locale === 'zh'
-  const navigate = useNavigate()
-  const [params] = useSearchParams()
-  const location = useLocation()
-  const link = new URLSearchParams(location.hash.slice(1))
-  const verifyToken = link.get('verify')
-  const resetToken = link.get('reset')
-  const returnTo = checkoutReturn(params.get('returnTo'))
-  const cache = useQueryClient()
-  const [registration, setRegistration] = useState(false)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [emailAction, setEmailAction] = useState<'verify' | 'reset' | null>(null)
-  const tr = (cn: string, en: string) => zh ? cn : en
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const fields = Object.fromEntries(new FormData(event.currentTarget))
-    setPending(true)
-    setError('')
-    setNotice('')
-    try {
-      if (verifyToken || resetToken) {
-        if (verifyToken) await request('/auth/verify', { token: verifyToken })
-        else {
-          await request('/auth/reset', { token: resetToken, password: fields.password })
-          await cache.cancelQueries({ queryKey: sessionKey })
-          cache.removeQueries({ queryKey: sessionKey })
+    const { locale } = useServiceText()
+    const zh = locale === 'zh'
+    const navigate = useNavigate()
+    const [params] = useSearchParams()
+    const location = useLocation()
+    const link = new URLSearchParams(location.hash.slice(1))
+    const verifyToken = link.get('verify')
+    const resetToken = link.get('reset')
+    const returnTo = checkoutReturn(params.get('returnTo'))
+    const cache = useQueryClient()
+    const [registration, setRegistration] = useState(false)
+    const [pending, setPending] = useState(false)
+    const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
+    const [verificationRequired, setVerificationRequired] = useState(false)
+    const [emailAction, setEmailAction] = useState<'verify' | 'reset' | null>(null)
+    const tr = (cn: string, en: string) => (zh ? cn : en)
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        const fields = Object.fromEntries(new FormData(event.currentTarget))
+        setPending(true)
+        setError('')
+        setNotice('')
+        if (!emailAction) setVerificationRequired(false)
+        try {
+            if (verifyToken || resetToken) {
+                if (verifyToken) await request('/auth/verify', { token: verifyToken })
+                else {
+                    await request('/auth/reset', { token: resetToken, password: fields.password })
+                    await cache.cancelQueries({ queryKey: sessionKey })
+                    cache.removeQueries({ queryKey: sessionKey })
+                }
+                navigate('/auth' + location.search, { replace: true })
+                setNotice(tr('操作成功，请登录。', 'Done. You can now sign in.'))
+                return
+            }
+            if (emailAction) {
+                await request('/auth/' + emailAction + '/request', { email: fields.email })
+                setNotice(tr('如果该邮箱符合条件，你会收到一封邮件。', 'If this address is eligible, you’ll receive an email.'))
+                return
+            }
+            if (registration) {
+                const result = await request<{ verificationRequired: boolean }>('/auth/register', fields)
+                if (result.verificationRequired) {
+                    setRegistration(false)
+                    setVerificationRequired(true)
+                    setNotice(tr('验证链接已请求，请查看邮箱。', 'Check your inbox for the verification link.'))
+                    return
+                }
+            }
+            const user = await request<{ id: string; email: string }>('/auth/login', fields)
+            await cache.cancelQueries({ queryKey: sessionKey })
+            cache.setQueryData(sessionKey, user)
+            navigate(returnTo, { replace: true })
+        } catch (failure) {
+            switch (failure instanceof ApiError ? failure.code : 0) {
+                case 401:
+                    setError(zh ? '邮箱或密码错误。' : 'Incorrect email or password.')
+                    break
+                case 403:
+                    setVerificationRequired(true)
+                    setError(tr('请先验证邮箱，可在下方重新发送。', 'Verify your email first. You can request a new link below.'))
+                    break
+                case 409:
+                    setError(zh ? '此邮箱已注册，请登录。' : 'This email is registered. Sign in.')
+                    break
+                case 429:
+                    setError(zh ? '尝试次数过多，请稍后再试。' : 'Too many attempts. Try again later.')
+                    break
+                case 503:
+                    setError(tr('该功能暂不可用，请稍后重试。', 'This feature is temporarily unavailable.'))
+                    break
+                default:
+                    setError(
+                        verifyToken || resetToken
+                            ? tr('链接无效或已过期，请重新申请。', 'This link is invalid or expired. Request a new one.')
+                            : tr('提交失败，请检查信息后重试。', 'Check your details and try again.')
+                    )
+            }
+        } finally {
+            setPending(false)
         }
-        navigate('/auth' + location.search, { replace: true })
-        setNotice(tr('操作成功，请登录。', 'Done. You can now sign in.'))
-        return
-      }
-      if (emailAction) {
-        await request('/auth/' + emailAction + '/request', { email: fields.email })
-        setNotice(tr('如果该邮箱符合条件，你会收到一封邮件。', 'If this address is eligible, you’ll receive an email.'))
-        return
-      }
-      if (registration) {
-        const result = await request<{ verificationRequired: boolean }>('/auth/register', fields)
-        if (result.verificationRequired) {
-          setRegistration(false)
-          setNotice(tr('验证链接已请求，请查看邮箱。', 'Check your inbox for the verification link.'))
-          return
-        }
-      }
-      const user = await request<{ id: string; email: string }>('/auth/login', fields)
-      await cache.cancelQueries({ queryKey: sessionKey })
-      cache.setQueryData(sessionKey, user)
-      navigate(returnTo, { replace: true })
-    } catch (failure) {
-      switch (failure instanceof ApiError ? failure.code : 0) {
-        case 401: setError(zh ? '邮箱或密码错误。' : 'Incorrect email or password.'); break
-        case 403: setError(tr('请先验证邮箱，可在下方重新发送。', 'Verify your email first. You can request a new link below.')); break
-        case 409: setError(zh ? '此邮箱已注册，请登录。' : 'This email is registered. Sign in.'); break
-        case 429: setError(zh ? '尝试次数过多，请稍后再试。' : 'Too many attempts. Try again later.'); break
-        case 503: setError(tr('该功能暂不可用，请稍后重试。', 'This feature is temporarily unavailable.')); break
-        default: setError(verifyToken || resetToken ? tr('链接无效或已过期，请重新申请。', 'This link is invalid or expired. Request a new one.') : tr('提交失败，请检查信息后重试。', 'Check your details and try again.'))
-      }
-    } finally { setPending(false) }
-  }
-  const login = zh ? '登录' : 'Sign in'
-  const register = zh ? '注册' : 'Register'
-  const reset = tr('重置密码', 'Reset password')
-  const verify = tr('验证邮箱', 'Verify email')
-  const action = verifyToken ? verify : resetToken ? reset : emailAction === 'verify' ? verify : emailAction === 'reset' ? reset : registration ? register : login
-  function changeMode(mode: 'verify' | 'reset' | null, signUp = false) {
-    if (verifyToken || resetToken) navigate('/auth' + location.search, { replace: true })
-    setEmailAction(mode)
-    setRegistration(signUp)
-    setError('')
-    setNotice('')
-  }
-  return <section className="surface-card auth-card">
-    <h1>{action}</h1>
-    <form id="auth-form" className="service-form" onSubmit={submit}>
-      {!verifyToken && !resetToken && <label>{tr('邮箱', 'Email')}<input name="email" type="email" autoComplete="email" required /></label>}
-      {!verifyToken && !emailAction && <label>{resetToken ? tr('新密码', 'New password') : tr('密码', 'Password')}<input name="password" type="password" autoComplete={registration || resetToken ? 'new-password' : 'current-password'} minLength={registration || resetToken ? 12 : 1} maxLength={128} required /></label>}
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      <button id="auth-submit-button" className="button-primary" disabled={pending}>{emailAction ? tr('发送邮件', 'Send email') : action}</button>
-    </form>
-    <button className="secondary-button" disabled={pending} onClick={() => changeMode(null, action === login)}>{action === login ? register : login}</button>
-    {action === login && <>
-      <button className="secondary-button" disabled={pending} onClick={() => changeMode('reset')}>{tr('忘记密码', 'Forgot password')}</button>
-      <button className="secondary-button" disabled={pending} onClick={() => changeMode('verify')}>{tr('重新发送验证邮件', 'Resend verification email')}</button>
-    </>}
-  </section>
+    }
+    const login = zh ? '登录' : 'Sign in'
+    const register = zh ? '注册' : 'Register'
+    const reset = tr('重置密码', 'Reset password')
+    const verify = tr('验证邮箱', 'Verify email')
+    const action = verifyToken
+        ? verify
+        : resetToken
+          ? reset
+          : emailAction === 'verify'
+            ? verify
+            : emailAction === 'reset'
+              ? reset
+              : registration
+                ? register
+                : login
+    function changeMode(mode: 'verify' | 'reset' | null, signUp = false) {
+        if (verifyToken || resetToken) navigate('/auth' + location.search, { replace: true })
+        setEmailAction(mode)
+        setRegistration(signUp)
+        setError('')
+        setNotice('')
+    }
+    const signingIn = !registration && !emailAction && !verifyToken && !resetToken
+
+    return (
+        <div className="auth-page">
+            <section className="surface-card auth-card" aria-labelledby="auth-title">
+                <header className="auth-heading">
+                    <h1 id="auth-title">{action}</h1>
+                </header>
+                <form id="auth-form" className="auth-form" onSubmit={submit}>
+                    {!verifyToken && !resetToken && (
+                        <div className="auth-field">
+                            <label htmlFor="auth-email">{tr('邮箱', 'Email')}</label>
+                            <input id="auth-email" name="email" type="email" autoComplete="email" required />
+                        </div>
+                    )}
+                    {!verifyToken && !emailAction && (
+                        <div className="auth-field">
+                            <label htmlFor="auth-password">{resetToken ? tr('新密码', 'New password') : tr('密码', 'Password')}</label>
+                            <input
+                                id="auth-password"
+                                name="password"
+                                type="password"
+                                autoComplete={registration || resetToken ? 'new-password' : 'current-password'}
+                                minLength={registration || resetToken ? 12 : 1}
+                                maxLength={128}
+                                required
+                            />
+                        </div>
+                    )}
+                    {error && (
+                        <p className="form-error" role="alert">
+                            {error}
+                        </p>
+                    )}
+                    {notice && (
+                        <p className="form-note" role="status">
+                            {notice}
+                        </p>
+                    )}
+                    <button id="auth-submit-button" className="button-primary auth-submit-button" disabled={pending}>
+                        {pending ? tr('处理中…', 'Working…') : emailAction ? tr('发送邮件', 'Send email') : action}
+                    </button>
+                </form>
+                <div className="auth-switch">
+                    {signingIn && <span>{tr('还没有账户？', 'New here?')}</span>}
+                    <button type="button" disabled={pending} onClick={() => changeMode(null, signingIn)}>
+                        {signingIn ? register : tr('返回登录', 'Back to sign in')}
+                    </button>
+                </div>
+                {signingIn && (
+                    <div className="auth-switch auth-support">
+                        <button type="button" disabled={pending} onClick={() => changeMode('reset')}>
+                            {tr('忘记密码', 'Forgot password')}
+                        </button>
+                        {verificationRequired && (
+                            <button type="button" disabled={pending} onClick={() => changeMode('verify')}>
+                                {tr('重新发送验证邮件', 'Resend verification email')}
+                            </button>
+                        )}
+                    </div>
+                )}
+            </section>
+        </div>
+    )
 }

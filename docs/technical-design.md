@@ -3,7 +3,9 @@
 ## 代码与界面
 
 - 项目继续使用 pnpm Monorepo 和 TypeScript 严格模式。前台和管理端独立构建，前台路由保持商品、身份、订单和帮助中心的入口。
-- React Router 管理页面路由，TanStack Query 管理 API 查询和失效，Zustand 保存 UI 选择。商品列表和路由等待使用骨架屏。帮助中心读取 `apps/web/src/helpCenter.json`。
+- Web 启动入口是 `apps/web/src/main.tsx`，路由集中在 `app/router.tsx`。页面在 `pages/`，商城布局在 `layouts/`，后台在 `admin/`。
+- 公共组件在 `components/`，请求和业务辅助函数在 `lib/`，语言和词库在 `i18n/`，全局样式在 `styles/`。页面专用样式与页面放在一起。
+- React Router 管理页面路由，TanStack Query 管理 API 查询和失效，Zustand 保存 UI 选择。商品列表和路由等待使用骨架屏。帮助中心读取 `apps/web/src/content/helpCenter.json`。
 - Tailwind CSS 4 和 `packages/ui` 提供主题与复用组件。前台使用 Framer Motion 并尊重系统的减少动态效果设置。界面入口支持中文和英文，上游原始商品规格和值按原文显示。
 - NestJS 在 HTTP 边界校验请求与响应。用 DTO 和 `ValidationPipe` 校验前端入参，用独立验证器校验上游响应。Prisma Decimal 用于业务计算，数据库使用 UTC，API 序列化金额和编号为字符串。
 

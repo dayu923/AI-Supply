@@ -1,21 +1,20 @@
 {
-  "name": "dayu-ai-supply",
-  "private": true,
-  "packageManager": "pnpm@11.5.2",
-  "scripts": {
-    "dev": "pnpm --filter @dayu/web dev",
-    "dev:admin": "pnpm --filter @dayu/admin dev",
-    "typecheck": "pnpm -r typecheck",
-    "lint": "eslint .",
-    "test": "pnpm -r test",
-    "build": "pnpm -r build"
-  },
-  "devDependencies": {
-    "@eslint/js": "^9.39.1",
-    "eslint": "^9.39.1",
-    "eslint-plugin-react-hooks": "^5.2.0",
-    "globals": "^16.5.0",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.46.0"
-  }
+    "name": "dayu-ai-supply",
+    "private": true,
+    "packageManager": "pnpm@11.5.2",
+    "scripts": {
+        "dev": "pnpm --filter @dayu/web dev",
+        "typecheck": "pnpm -r typecheck",
+        "lint": "eslint .",
+        "test": "pnpm -r test",
+        "build": "pnpm -r build"
+    },
+    "devDependencies": {
+        "@eslint/js": "^9.39.1",
+        "eslint": "^9.39.1",
+        "eslint-plugin-react-hooks": "^5.2.0",
+        "globals": "^16.5.0",
+        "typescript": "^5.9.3",
+        "typescript-eslint": "^8.46.0"
+    }
 }

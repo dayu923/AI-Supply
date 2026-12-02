@@ -17,7 +17,7 @@
 
 ## NestJS 项目与边界
 
-建议在 monorepo 增加 `apps/api`，提供 HTTP 入口与 Worker 入口。`apps/web` 保留帮助中心和商品页面，替换现有业务请求。`apps/admin` 接入经过授权的运营接口。Swagger 发布在受保护的管理入口或测试环境。
+建议在 monorepo 增加 `apps/api`，提供 HTTP 入口与 Worker 入口。`apps/web` 保留帮助中心和商品页面，替换现有业务请求。`apps/web` 的 `/admin` 路由接入经过授权的运营接口。Swagger 发布在受保护的管理入口或测试环境。
 
 | 模块 | 职责 |
 | --- | --- |

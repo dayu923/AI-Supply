@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  output   = "../generated/prisma"
 }
 
 datasource db {
@@ -37,6 +38,9 @@ model Product {
   name         String
   cover        String?
   price        Decimal @db.Decimal(18, 2)
+  upstreamCost Decimal? @db.Decimal(18, 6)
+  upstreamCatalog Json?
+  upstreamDetail Json?
   published    Boolean @default(false)
   quotes       Quote[]
 }

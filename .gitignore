@@ -9,3 +9,4 @@ download2
 
 # Backend local credentials
 apps/api/.env
+apps/api/generated/prisma/
