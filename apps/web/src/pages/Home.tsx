@@ -5,9 +5,10 @@ import { motion } from 'framer-motion'
 import { create } from 'zustand'
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, PackageOpen, Sparkles } from 'lucide-react'
 import { Card } from '@dayu/ui'
-import { coverUrl, filterProducts, getCategories, getProducts, type Product } from '../lib/catalog'
+import { filterProducts, getCategories, getProducts, type Product } from '../lib/catalog'
 import type { zh } from '../i18n/messages/site'
 import { useI18n } from '../i18n'
+import { categoryCover } from '../lib/productCover'
 
 const useCatalog = create<{ categoryId: number | null; select: (id: number) => void }>((set) => ({
     categoryId: null,
@@ -31,9 +32,21 @@ function Status({ title, detail, retry, retryLabel }: { title: string; detail: s
     )
 }
 
-function ProductCard({ product, index, categoryId, t }: { product: Product; index: number; categoryId: number; t: typeof zh }) {
+function ProductCard({
+    product,
+    index,
+    categoryId,
+    categoryName,
+    t
+}: {
+    product: Product
+    index: number
+    categoryId: number
+    categoryName: string
+    t: typeof zh
+}) {
     const to = '/product/' + categoryId + '/' + product.id
-    const image = coverUrl(product.cover)
+    const image = categoryCover(categoryName, product.name)
     return (
         <motion.div
             className="product-motion"
@@ -228,7 +241,7 @@ export function Home() {
                         ) : visibleProducts.length ? (
                             <div className="product-grid">
                                 {visibleProducts.map((product, index) => (
-                                    <ProductCard key={product.id} product={product} categoryId={selected.id} index={index} t={t} />
+                                    <ProductCard key={product.id} product={product} categoryId={selected.id} categoryName={selected.name} index={index} t={t} />
                                 ))}
                             </div>
                         ) : (
