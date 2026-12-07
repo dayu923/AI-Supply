@@ -1,8 +1,9 @@
+import { forgetInvitation, useInvitation } from '../lib/invitation'
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, request } from '../lib/api'
-import { sessionKey } from '../lib/session'
+import { sessionKey, type SessionUser } from '../lib/session'
 import { checkoutReturn } from '../lib/checkout'
 import { useServiceText } from '../components/ServicePieces'
 
@@ -12,14 +13,18 @@ export function Auth() {
     const navigate = useNavigate()
     const [params] = useSearchParams()
     const location = useLocation()
+    const invite = useInvitation()
+    const invitation = invite.get('ref') ?? invite.get('promo')
+    const [ignoreInvite, setIgnoreInvite] = useState(false)
     const link = new URLSearchParams(location.hash.slice(1))
     const verifyToken = link.get('verify')
     const resetToken = link.get('reset')
     const returnTo = checkoutReturn(params.get('returnTo'))
     const cache = useQueryClient()
-    const [registration, setRegistration] = useState(false)
+    const [registration, setRegistration] = useState(Boolean(invitation))
     const [pending, setPending] = useState(false)
     const [error, setError] = useState('')
+    const [invalidInvitation, setInvalidInvitation] = useState(false)
     const [notice, setNotice] = useState('')
     const [verificationRequired, setVerificationRequired] = useState(false)
     const [emailAction, setEmailAction] = useState<'verify' | 'reset' | null>(null)
@@ -29,6 +34,7 @@ export function Auth() {
         const fields = Object.fromEntries(new FormData(event.currentTarget))
         setPending(true)
         setError('')
+        setInvalidInvitation(false)
         setNotice('')
         if (!emailAction) setVerificationRequired(false)
         try {
@@ -49,7 +55,7 @@ export function Auth() {
                 return
             }
             if (registration) {
-                const result = await request<{ verificationRequired: boolean }>('/auth/register', fields)
+                const result = await request<{ verificationRequired: boolean }>('/auth/register', { ...fields, ...(!ignoreInvite ? Object.fromEntries(invite) : {}) })
                 if (result.verificationRequired) {
                     setRegistration(false)
                     setVerificationRequired(true)
@@ -57,12 +63,19 @@ export function Auth() {
                     return
                 }
             }
-            const user = await request<{ id: string; email: string }>('/auth/login', fields)
+            const user = await request<SessionUser>('/auth/login', fields)
             await cache.cancelQueries({ queryKey: sessionKey })
+            forgetInvitation()
             cache.setQueryData(sessionKey, user)
             navigate(returnTo, { replace: true })
         } catch (failure) {
             switch (failure instanceof ApiError ? failure.code : 0) {
+                case 400:
+                    if (registration && failure instanceof ApiError && failure.message === 'Invalid invitation') {
+                        setInvalidInvitation(true)
+                        setError(tr('邀请链接已失效，可继续普通注册。', 'This invitation has expired. You can register directly.'))
+                    } else setError(tr('提交内容或链接无效。', 'Invalid details or link.'))
+                    break
                 case 401:
                     setError(zh ? '邮箱或密码错误。' : 'Incorrect email or password.')
                     break
@@ -110,6 +123,7 @@ export function Auth() {
         setEmailAction(mode)
         setRegistration(signUp)
         setError('')
+        setInvalidInvitation(false)
         setNotice('')
     }
     const signingIn = !registration && !emailAction && !verifyToken && !resetToken
@@ -120,6 +134,9 @@ export function Auth() {
                 <header className="auth-heading">
                     <h1 id="auth-title">{action}</h1>
                 </header>
+                {registration && invalidInvitation && <button type="button" className="secondary-button"
+                    onClick={() => { forgetInvitation(); setIgnoreInvite(true); setInvalidInvitation(false); setError(''); navigate('/auth' + (params.has('returnTo') ? '?' + new URLSearchParams({ returnTo }) : ''), { replace: true }) }}>
+                    {tr('改为普通注册', 'Register without invitation')}</button>}
                 <form id="auth-form" className="auth-form" onSubmit={submit}>
                     {!verifyToken && !resetToken && (
                         <div className="auth-field">

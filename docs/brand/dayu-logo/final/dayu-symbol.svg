@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" fill="#18213F" fill-rule="evenodd">
+  <title>DAYU.AI · 小包图标</title>
+  <defs>
+    <linearGradient id="parcel-color" gradientUnits="userSpaceOnUse" x1="50" y1="40" x2="206" y2="216">
+      <stop stop-color="#315EF5"/>
+      <stop offset="1" stop-color="#7847DB"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#parcel-color)" d="M71 40H141Q148 40 153 45L201 93Q206 98 206 105V161Q206 177 190 183L187 204Q185 216 173 216H155Q145 216 145 206V190H109V206Q109 216 99 216H81Q69 216 67 204L63 182Q50 177 50 161V61Q50 40 71 40ZM80 106A13 13 0 1 0 106 106A13 13 0 1 0 80 106ZM144 106A13 13 0 1 0 170 106A13 13 0 1 0 144 106ZM99 135Q128 149 159 128Q153 159 132 163Q111 166 99 135Z"/>
+</svg>

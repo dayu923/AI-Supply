@@ -12,6 +12,8 @@ pnpm Monorepo，包含商城前台及其管理后台、共用组件和 NestJS、
 - [自有 API 设计](docs/api-design.md)
 - [PostgreSQL 与 Prisma 数据设计](docs/database-design.md)
 - [架构与部署边界](docs/architecture.md)
+- [一级代理与客户定价](docs/single-level-agent-plan.md)
+- [账户中心、邀请报价与结算](docs/account-channel-settlement.md)
 
 ## 本地运行
 
@@ -37,7 +39,7 @@ pnpm build
 
 `apps/api` 使用 NestJS、Prisma 和 PostgreSQL。前台请求同源 `/api/v1`，Vite 开发代理转发到 `127.0.0.1:3000`。应用默认上游仍为 `https://dayuai.shop`，服务端只调用 [签名接口契约](接口文档.md)。
 
-准备本地 PostgreSQL 数据库并安装工作区依赖。将 `apps/api/.env.example` 复制为 `apps/api/.env`，填入 `DATABASE_URL`。本地模拟收款使用 `SHOP_SANDBOX=1`，本地模拟采购使用 `PROCUREMENT_ENABLED=1` 和 `MALL_API_BASE=http://127.0.0.1:3090`。为模拟货源填写占位 `MALL_APP_ID` 和 `MALL_APP_KEY`。设置演示用 `SHOP_CURRENCY`，例如 `CNY`，并填入仅本地使用的 `ADMIN_KEY`、`PAYMENT_WEBHOOK_KEY` 和 64 位十六进制 `DELIVERY_KEY`。可用 `node -p "require('node:crypto').randomBytes(32).toString('hex')"` 生成独立密钥。
+准备本地 PostgreSQL 数据库并安装工作区依赖。将 `apps/api/.env.example` 复制为 `apps/api/.env`，填入 `DATABASE_URL`。本地模拟收款使用 `SHOP_SANDBOX=1`，本地模拟采购使用 `PROCUREMENT_ENABLED=1` 和 `MALL_API_BASE=http://127.0.0.1:3090`。为模拟货源填写占位 `MALL_APP_ID` 和 `MALL_APP_KEY`。设置演示用 `SHOP_CURRENCY`，例如 `CNY`，并填入本地测试用的 `PAYMENT_WEBHOOK_KEY` 和 64 位十六进制 `DELIVERY_KEY`。可用 `node -p "require('node:crypto').randomBytes(32).toString('hex')"` 生成独立密钥。
 
 从仓库根目录分别运行模拟货源、数据库迁移、API 和前台。
 
@@ -56,14 +58,13 @@ pnpm.cmd --filter @dayu/api start
 pnpm.cmd --filter @dayu/web dev --configLoader runner
 ```
 
-把 `$adminKey` 设置为本地 `ADMIN_KEY` 后同步并发布演示商品。实站同步导入默认为未发布。当前仅发布可用默认规格购买、无需额外下单字段的商品，零售定价和上游成本须采用相同结算币种。
+注册并验证要作为首位顶级管理员的邮箱。用该账号登录，从 `GET /api/v1/auth/me` 确认用户 ID。在目标环境完成数据库迁移、生成客户端并核实 ID 后，从仓库根目录运行：
 
-```powershell
-$api = 'http://127.0.0.1:3000/api/v1'
-$headers = @{ 'X-Admin-Key' = $adminKey }
-Invoke-RestMethod -Method Post -Uri "$api/admin/catalog/sync" -Headers $headers
-Invoke-RestMethod -Method Patch -Uri "$api/admin/products/1" -Headers $headers -ContentType 'application/json' -Body '{"price":"3.00","published":true}'
+```sh
+node --env-file=apps/api/.env apps/api/scripts/promote-admin.cjs VERIFIED_ACCOUNT_ID
 ```
+
+本地无邮件的沙箱可用测试收件箱完成邮箱验证。端到端脚本会在隔离沙箱数据库准备已验证的测试管理员。以管理员登录商城后点「后台管理」，同步并发布演示商品。现有商品更新接口为 `POST /api/v1/admin/products/:id`。新导入商品默认未发布，零售定价与上游成本须采用相同结算币种。
 
 通过本地前台注册、登录、报价和创建订单，在「我的订单」中创建支付单。从仓库根目录使用后台脚本模拟到账，其中金额和币种以订单显示为准。相同参考号和参数可重复执行以检验事件幂等。随后在订单页查看交付。后台可用 `GET /api/v1/admin/orders?reference=…` 按零售单号、支付单号、支付参考号、采购请求号或上游单号核对。
 
@@ -73,7 +74,7 @@ node --env-file=apps/api/.env apps/api/scripts/settle-sandbox.cjs PAYMENT_ID 3.0
 
 当前实现的范围为默认规格商品、模拟收款、采购状态核对和文本交付。沙箱采购仅允许本机模拟上游，且沙箱模式在生产环境不可启动。
 
-启动 `pnpm dev` 后，在 `http://localhost:5173/admin/` 打开后台。商品页可同步、改价、上下架并查看操作记录，订单页可按状态和订单或交易编号核对，余额页可查看签名账号余额。后台密钥只在浏览器当前页面的内存中使用。采购扣款金额取上游下单响应，超时或历史数据没有该金额时，按采购请求号或上游单号人工核对。
+启动 `pnpm dev` 后，在 `http://localhost:5173/admin/` 打开后台。商品页可同步、改价、上下架并查看操作记录，订单页可按状态和订单或交易编号核对，余额页可查看签名账号余额。后台复用商城登录会话，可按邮箱查询并启用、停用一级代理。采购扣款金额取上游下单响应，超时或历史数据没有该金额时，按采购请求号或上游单号人工核对。
 
 用独立的沙箱数据库、模拟上游和沙箱 API 进行端到端验收。脚本会修改模拟商品的价格和上架状态，并写入测试订单。
 
@@ -81,14 +82,18 @@ node --env-file=apps/api/.env apps/api/scripts/settle-sandbox.cjs PAYMENT_ID 3.0
 node --env-file=apps/api/.env apps/api/test/sandbox-flow.cjs
 ```
 
+也可以运行 `DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/TEST_DB pnpm test:e2e`。命令在本地测试库建立隔离 schema，应用迁移，启动模拟货源与 API，并运行交易和结算两套回归。完成后清理进程及测试 schema。GitHub Actions 使用同一命令。
+
 `GET /api/v1/health` 可用于检查 API 和数据库是否就绪。
 
 ### 非沙箱账户与后台配置
 
 - 配置 `SHOP_PUBLIC_URL` 为店铺的 HTTPS 地址，配置 `SHOP_EMAIL_FROM` 为 [Resend 已验证域名](https://resend.com/docs/dashboard/domains/introduction) 下的发件地址，并向 API 注入 `RESEND_API_KEY`。生产登录要求已验证邮箱，存量用户可在登录页申请验证邮件。密码重置链接有效期为 30 分钟，成功重置后旧会话失效。准备就绪后设置 `SHOP_OPEN_REGISTRATION=1`。
-- 配置 `SHOP_OPERATORS` 为以运营人员名称为键的 JSON 对象。每人使用独立的 64 位十六进制密钥，可用 `node -p "require('node:crypto').randomBytes(32).toString('hex')"` 生成。生产后台只接受实名配置的运营密钥。密钥轮换通过更新部署环境并重启 API 生效。商品同步和更新会记录到该运营人名下。
+- 后台 API 由顶级管理员会话授权。生产的 Cookie 写请求校验 `Origin` 与 `SHOP_PUBLIC_URL` 的站点来源一致。启用代理前先核实首位顶级管理员可登录并操作后台。
 - 默认生产 API 监听 `127.0.0.1`。同机反向代理需覆盖 `X-Forwarded-For` 为访问方 IP，以便认证接口按客户端限流。迁移前备份数据库，迁移后核对 `/api/v1/health`。用上游账号的余额和商品目录接口先做只读验收。
 
 本地如需在端到端测试中加入邮件流程，给沙箱 API 和测试脚本设置相同的 `SANDBOX_MAIL_OUTBOX`（独立的临时文件），并给 API 配置测试用的 `SHOP_PUBLIC_URL=https://example.test`、`SHOP_EMAIL_FROM=shop@example.test` 和 `RESEND_API_KEY=test-fixture`。在 `apps/api` 目录用 `node --env-file=.env --require ./test/mail-outbox.cjs dist/main.js` 启动 API。使用新建的测试数据库和临时收件文件，验收完成后清理。
 
-真实收款和真实采购在生产支付适配器接入前处于关闭状态。
+一级代理场景与执行记录见[测试验证文档](docs/single-level-agent-test-plan.md)。真实收款和真实采购在生产支付适配器接入前处于关闭状态。此时前台展示商品和价格，API 仅允许核对已有订单的幂等提交。
+
+目录同步保留响应里缺失的已上架商品。运营确认货源已移除后可以直接下架，后台下架无需实时询价。相同 ID 明确换成新货源时仍会自动下架待核对。

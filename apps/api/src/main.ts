@@ -11,7 +11,6 @@ import {
     Module,
     NotFoundException,
     Param,
-    Patch,
     Post,
     Query,
     RawBodyRequest,
@@ -22,17 +21,22 @@ import {
     Logger
 } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
-import { OrderStatus, Prisma } from '../generated/prisma'
-import { createHmac, randomInt } from 'node:crypto'
+import { OrderStatus, Prisma, User } from '../generated/prisma'
+import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
-import { admin, amount, compare, conflict, db, decryptDelivery, derive, digest, input, operators, session, token, unique } from './store'
+import { amount, compare, conflict, db, decryptDelivery, derive, digest, encryptDelivery, input, procurementBudget, requireRole, session, token, unique, verifyPassword } from './store'
 import { upstream } from './upstream'
+import { Accounts, Finance, captureEarning, rewardTerms } from './settlement'
+import { SocialAccounts } from './social'
 import { runWorker } from './worker'
 import { mailConfigured, sendAccountLink } from './account-email'
 
 const baseProductFields = { id: true, categoryId: true, categoryName: true, name: true, cover: true, price: true } as const
 const productFields = { ...baseProductFields, upstreamCatalog: true } satisfies Prisma.ProductSelect
-const adminProductFields = { ...baseProductFields, upstreamCode: true, upstreamCost: true, published: true } satisfies Prisma.ProductSelect
+const adminProductFields = { ...baseProductFields, upstreamCode: true, upstreamCost: true, published: true, revision: true } satisfies Prisma.ProductSelect
+const announcementFields = { title: true, content: true, enabled: true, version: true } as const
+const checkoutProductFields = { id: true, upstreamCode: true, name: true, published: true, price: true, revision: true } as const
+const purchaseAcknowledgement = '我已经查看并且阅读商品详情和注意事项'
 
 function jsonObject(value: Prisma.JsonValue | undefined): Prisma.JsonObject | null {
     return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null
@@ -86,6 +90,76 @@ function accountToken(value: unknown) {
     return digest(code)
 }
 
+const accountFields = { id: true, email: true, role: true, agentId: true, emailVerifiedAt: true } as const
+
+async function lockUser(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR NO KEY UPDATE`
+    return tx.user.findUnique({ where: { id }, select: { ...accountFields, inviteCode: true } })
+}
+
+async function lockProduct(tx: Prisma.TransactionClient, id: number) {
+    await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${id} FOR NO KEY UPDATE`
+    return tx.product.findUnique({ where: { id }, select: checkoutProductFields })
+}
+
+async function customerAgent(cookie?: string, ref?: string) {
+    try {
+        return (await session(cookie)).user.agentId
+    } catch (error) {
+        if (error instanceof UnauthorizedException) {
+            if (!ref || !/^[a-f0-9]{64}$/.test(ref)) return null
+            return (await db.user.findFirst({ where: { inviteCode: ref, role: 'AGENT' }, select: { id: true } }))?.id ?? null
+        }
+        throw error
+    }
+}
+
+function effectivePrice(main: Prisma.Decimal, custom?: Prisma.Decimal | null) {
+    return custom?.gt(main) ? custom : main
+}
+
+type CheckoutProduct = Prisma.ProductGetPayload<{ select: typeof checkoutProductFields }>
+type QuoteProof = { id: string; userId: string; productId: number; quantity: number; cost: string; version: string; expiresAt: number }
+
+function readQuoteProof(value: string): QuoteProof | null {
+    if (/^[a-f0-9-]{36}$/.test(value)) return null
+    if (!/^[a-f0-9]{24}:[a-f0-9]{32}:(?:[a-f0-9]{2})+$/.test(value)) conflict()
+    try {
+        return JSON.parse(decryptDelivery(value, 'quote')) as QuoteProof
+    } catch (error) {
+        if (error instanceof ServiceUnavailableException) throw error
+        return conflict()
+    }
+}
+
+async function checkoutTerms(
+    client: Prisma.TransactionClient, user: User, product: CheckoutProduct,
+    agent: Pick<User, 'id' | 'role' | 'inviteCode'> | null, quantity: number
+) {
+    const agentPricing = agent?.role === 'AGENT'
+    const custom = agentPricing
+        ? await client.agentProductPrice.findUnique({ where: { agentId_productId: { agentId: agent.id, productId: product.id } } })
+        : null
+    const unitPrice = effectivePrice(product.price, custom?.price)
+    const currency = shopCurrency()
+    const snapshot = {
+        userId: user.id, productId: product.id, code: product.upstreamCode, name: product.name, quantity,
+        unitPrice, total: unitPrice.times(quantity), currency, mainPrice: product.price, agentId: user.agentId, agentPricing,
+        ...rewardTerms(user, agentPricing, unitPrice, product.price, quantity, currency)
+    }
+    const version = digest(JSON.stringify([product.revision, agent?.inviteCode, custom?.revision, snapshot]))
+    return { snapshot, version }
+}
+
+async function activePrices(agentId: string | null, productIds: number[]) {
+    if (!agentId || !productIds.length) return new Map<number, Prisma.Decimal>()
+    const rows = await db.agentProductPrice.findMany({
+        where: { agentId, agent: { role: 'AGENT' }, productId: { in: productIds } },
+        select: { productId: true, price: true }
+    })
+    return new Map(rows.map(({ productId, price }) => [productId, price]))
+}
+
 @Controller('auth')
 class Auth {
     /** 在开放注册时创建邮箱账户。配置邮件服务后发送验证链接。 */
@@ -99,7 +173,27 @@ class Auth {
         const hash = await passwordHash(input(body?.password, 12, 128))
         let user
         try {
-            user = await db.user.create({ data: { email, passwordHash: hash }, select: { id: true, email: true } })
+            user = await db.$transaction(async (tx) => {
+                let agentId: string | undefined
+                let referrerId: string | undefined
+                for (const code of [body.ref, body.promo]) {
+                    if (code !== undefined && (typeof code !== 'string' || !/^[a-f0-9]{64}$/.test(code))) throw new BadRequestException('Invalid invitation')
+                }
+                if (body.promo !== undefined) {
+                    if (body.ref !== undefined) throw new BadRequestException('Invalid invitation')
+                    const promoter = await tx.user.findUnique({ where: { promoCode: input(body.promo, 64, 64) }, select: { id: true } })
+                    if (!promoter) throw new BadRequestException('Invalid invitation')
+                    referrerId = promoter.id
+                }
+                if (body.ref !== undefined) {
+                    const inviteCode = input(body.ref, 64, 64)
+                    const candidate = await tx.user.findUnique({ where: { inviteCode }, select: { id: true } })
+                    const agent = candidate && (await lockUser(tx, candidate.id))
+                    if (agent?.role !== 'AGENT' || agent.inviteCode !== inviteCode) throw new BadRequestException('Invalid invitation')
+                    agentId = agent.id
+                }
+                return tx.user.create({ data: { email, passwordHash: hash, agentId, referrerId }, select: { id: true, email: true } })
+            })
         } catch (error) {
             if (unique(error)) conflict()
             throw error
@@ -176,14 +270,30 @@ class Auth {
             await tx.session.create({ data: { tokenHash: digest(secret), userId: user.id, expiresAt: new Date(Date.now() + sessionAge * 1000) } })
         })
         res.setHeader('Set-Cookie', `dayu_session=${secret}; Max-Age=${sessionAge}; ${cookieFlags()}`)
-        return { id: user.id, email: user.email }
+        return { id: user.id, email: user.email, role: user.role }
     }
 
     /** 通过会话 Cookie 读取当前登录用户的 ID 和邮箱。 */
     @Get('me')
     async me(@Headers('cookie') cookie?: string) {
         const { user } = await session(cookie)
-        return { id: user.id, email: user.email }
+        return { id: user.id, email: user.email, role: user.role }
+    }
+
+    @Post('password')
+    async changePassword(@Headers('cookie') cookie: string, @Body() body: Record<string, unknown>) {
+        const { user } = await session(cookie)
+        await verifyPassword(user.passwordHash, body.currentPassword)
+        const hash = await passwordHash(input(body.password, 12, 128))
+        await db.$transaction(async (tx) => {
+            const result = await tx.user.updateMany({
+                where: { id: user.id, passwordHash: user.passwordHash },
+                data: { passwordHash: hash, resetUntil: null, resetHash: null }
+            })
+            if (!result.count) conflict()
+            await tx.session.deleteMany({ where: { userId: user.id } })
+        })
+        return { ok: true }
     }
 
     /** 撤销当前会话并清除浏览器的登录 Cookie。 */
@@ -206,13 +316,17 @@ function sandboxPaymentsEnabled() {
     return process.env.SHOP_SANDBOX === '1' && Boolean(process.env.PAYMENT_WEBHOOK_KEY)
 }
 
-function orderView(row: Prisma.OrderGetPayload<{ include: { quote: true; payment: true } }>) {
+const orderFields = { quote: true, payment: true, refunds: { select: { amount: true, quantity: true } } } as const
+
+function orderView(row: Prisma.OrderGetPayload<{ include: typeof orderFields }>) {
     return {
         id: row.id,
         status: row.status,
         name: row.quote.name,
         quantity: row.quote.quantity,
         total: row.quote.total.toFixed(2),
+        refundedAmount: row.refunds.reduce((total, refund) => total.plus(refund.amount), new Prisma.Decimal(0)).toFixed(2),
+        refundedQuantity: row.refunds.reduce((total, refund) => total + refund.quantity, 0),
         currency: row.quote.currency,
         expiresAt: row.expiresAt,
         createdAt: row.createdAt,
@@ -222,30 +336,37 @@ function orderView(row: Prisma.OrderGetPayload<{ include: { quote: true; payment
 }
 
 let catalogSync: Promise<number> | undefined
-let storefrontRefresh: Promise<number[]> | undefined
+const storefrontWhere = { published: true, storefrontCost: { lte: db.product.fields.price } } satisfies Prisma.ProductWhereInput
 
 function syncCatalog() {
-    return (catalogSync ??= importCatalog().finally(() => {
+    return (catalogSync ??= refreshStorefront().finally(() => {
         catalogSync = undefined
     }))
 }
 
 async function importCatalog() {
     const catalog = await upstream<Prisma.JsonValue>('items')
-    if (!Array.isArray(catalog)) throw new ServiceUnavailableException('Unexpected upstream catalog format')
+    if (!Array.isArray(catalog) || !catalog.length) throw new ServiceUnavailableException('Unexpected upstream catalog format')
     const rows: Prisma.ProductCreateManyInput[] = []
+    const ids = new Set<number>()
+    const codes = new Set<string>()
     for (const entry of catalog) {
         const category = jsonObject(entry)
         if (!category || (category.children != null && !Array.isArray(category.children))) {
             throw new ServiceUnavailableException('Unexpected upstream catalog format')
         }
         const categoryId = Number(category.id)
-        if (!Number.isInteger(categoryId) || categoryId < 1 || categoryId > 2147483647 || typeof category.name !== 'string') continue
+        if (!Number.isInteger(categoryId) || categoryId < 1 || categoryId > 2147483647 || typeof category.name !== 'string') {
+            throw new ServiceUnavailableException('Unexpected upstream catalog format')
+        }
         for (const entry of category.children ?? []) {
             const item = jsonObject(entry)
             if (!item) throw new ServiceUnavailableException('Unexpected upstream catalog format')
             const id = Number(item.id)
-            if (!Number.isInteger(id) || id < 1 || id > 2147483647 || typeof item.code !== 'string' || !item.code || typeof item.name !== 'string') continue
+            if (!Number.isInteger(id) || id < 1 || id > 2147483647 || typeof item.code !== 'string' || !item.code || typeof item.name !== 'string' ||
+                ids.has(id) || codes.has(item.code)) throw new ServiceUnavailableException('Unexpected upstream catalog format')
+            ids.add(id)
+            codes.add(item.code)
             let upstreamCost: Prisma.Decimal | null = null
             try {
                 upstreamCost = amount(item.price, 6)
@@ -265,14 +386,16 @@ async function importCatalog() {
             })
         }
     }
-    if (catalog.length && !rows.length) throw new ServiceUnavailableException('Unexpected upstream catalog format')
+    if (!rows.length) throw new ServiceUnavailableException('Unexpected upstream catalog format')
     await db.$transaction(async (tx) => {
-        await tx.product.updateMany({ where: { id: { notIn: rows.map((row) => row.id) } }, data: { published: false } })
+        await tx.$queryRaw`SELECT id FROM "Product" ORDER BY id FOR NO KEY UPDATE`
+        // Omission alone cannot distinguish a removed SKU from an incomplete supplier response.
         for (const row of rows) {
-            await tx.product.updateMany({
+            const changed = await tx.product.updateMany({
                 where: { id: row.id, upstreamCode: { not: row.upstreamCode } },
-                data: { published: false, upstreamDetail: Prisma.DbNull }
+                data: { published: false, upstreamDetail: Prisma.DbNull, storefrontCost: null, revision: { increment: 1 } }
             })
+            if (changed.count) await tx.agentProductPrice.deleteMany({ where: { productId: row.id } })
             const { price, ...metadata } = row
             await tx.product.upsert({ where: { id: row.id }, create: { ...metadata, price }, update: metadata })
         }
@@ -285,76 +408,142 @@ async function liveCost(code: string, quantity = 1) {
     return amount(valuation?.price, 6)
 }
 
-function availableProducts() {
-    return (storefrontRefresh ??= refreshAvailability().finally(() => {
-        storefrontRefresh = undefined
-    }))
+async function platformCost(product: { upstreamCode: string; price: Prisma.Decimal }) {
+    const cost = await liveCost(product.upstreamCode)
+    return product.price.gte(cost) ? cost : null
 }
 
-async function refreshAvailability() {
-    await syncCatalog()
-    const products = await db.product.findMany({ where: { published: true }, select: { id: true, upstreamCode: true, price: true } })
-    const ids: number[] = []
+const pendingSupplierQuotes = new Map<string, Promise<Prisma.Decimal | null>>()
+
+function supplierQuoteCost(product: CheckoutProduct, quantity: number) {
+    const key = JSON.stringify([product.upstreamCode, product.price, quantity])
+    const pending = pendingSupplierQuotes.get(key)
+    if (pending) return pending
+    const request = (async () => {
+        const singleCost = await platformCost(product)
+        if (!singleCost) return null
+        const [, cost] = await Promise.all([
+            upstream('inventoryState', { num: quantity, card_id: 0, shared_code: product.upstreamCode }),
+            quantity === 1 ? singleCost : liveCost(product.upstreamCode, quantity)
+        ])
+        return cost
+    })().finally(() => pendingSupplierQuotes.delete(key))
+    pendingSupplierQuotes.set(key, request)
+    return request
+}
+
+async function refreshStorefront() {
+    const count = await importCatalog()
+    const products = await db.product.findMany({
+        where: { published: true }, select: { id: true, upstreamCode: true, revision: true, storefrontCost: true }
+    })
     for (let offset = 0; offset < products.length; offset += 6) {
         const batch = products.slice(offset, offset + 6)
         await Promise.all(
-            batch.map(async (product) => {
+            batch.map(async ({ id, upstreamCode, revision, storefrontCost }) => {
+                let cost: Prisma.Decimal
                 try {
-                    if (product.price.gte(await liveCost(product.upstreamCode))) ids.push(product.id)
+                    cost = await liveCost(upstreamCode)
                 } catch {
-                    // Keep an unverified price out of the storefront without changing its publication state.
+                    return
                 }
+                if (!storefrontCost?.eq(cost)) await db.product.updateMany({
+                    where: { id, upstreamCode, revision, published: true }, data: { storefrontCost: cost }
+                })
             })
         )
     }
-    return ids
+    return count
 }
 
 @Controller()
 class Shop {
     private readonly logger = new Logger(Shop.name)
-    /** 公开返回前台分类及各分类的可展示商品数。先同步上游目录并核对成本，再按分类汇总本地商品。 */
+
+    @Get('announcement')
+    async announcement() {
+        const announcement = await db.siteAnnouncement.findUnique({ where: { id: 1, enabled: true }, select: announcementFields })
+        return { announcement }
+    }
+
+    /** 按最近一次核实的成本，从本地目录汇总可展示商品数。 */
     @Get('catalog/categories')
     async categories() {
         const rows = await db.product.groupBy({
             by: ['categoryId', 'categoryName'],
-            where: { id: { in: await availableProducts() }, published: true },
+            where: storefrontWhere,
             _count: true
         })
-        this.logger.log('Catalog categories:', rows)
         return rows.map((row) => ({ id: row.categoryId, name: row.categoryName, commodity_count: row._count }))
     }
 
-    /** 公开返回可展示商品的本地零售价和币种，可按 categoryId 筛选。查询前同步目录并核对上游成本。 */
+    /** 从本地目录返回可展示商品的实际售价。 */
     @Get('catalog/products')
-    async products(@Query('categoryId') category?: string) {
+    async products(
+        @Query('categoryId') category?: string,
+        @Headers('cookie') cookie?: string,
+        @Query('ref') ref?: string,
+        @Query('recommended') recommended?: string
+    ) {
         const categoryId = category === undefined ? undefined : Number(category)
         if (categoryId !== undefined && (!Number.isInteger(categoryId) || categoryId <= 0 || categoryId > 2147483647)) throw new BadRequestException()
-        return db.product
-            .findMany({ where: { id: { in: await availableProducts() }, categoryId, published: true }, select: productFields, orderBy: { id: 'asc' } })
-            .then((rows) => rows.map((row) => publicProduct(row)))
+        let ids: number[] | undefined
+        if (recommended === '1') {
+            const available = await db.product.findMany({ where: { ...storefrontWhere, categoryId }, select: { id: true }, orderBy: { id: 'asc' } })
+            ids = available.map(({ id }) => id)
+            if (ids.length > 4) {
+                const day = Math.floor((Date.now() + 8 * 3_600_000) / 86_400_000)
+                const start = (day * 4) % ids.length
+                ids = ids.slice(start, start + 4).concat(ids.slice(0, Math.max(0, start + 4 - ids.length)))
+            }
+        }
+        const rows = await db.product.findMany({
+            where: { ...storefrontWhere, categoryId, ...(ids ? { id: { in: ids } } : {}) },
+            select: productFields,
+            orderBy: { id: 'asc' }
+        })
+        const prices = await activePrices(
+            await customerAgent(cookie, ref),
+            rows.map((row) => row.id)
+        )
+        return rows.map((row) => publicProduct({ ...row, price: effectivePrice(row.price, prices.get(row.id)) }))
     }
 
-    /** 读取可展示商品的上游详情并保存完整快照，返回前台展示所需字段。 */
+    /** 单独复核当前商品的上游成本和详情。 */
     @Get('catalog/products/:id')
-    async product(@Param('id') value: string) {
+    async product(@Param('id') value: string, @Headers('cookie') cookie?: string, @Query('ref') ref?: string) {
         const id = productId(value)
-        if (!(await availableProducts()).includes(id)) throw new NotFoundException()
         const row = await db.product.findFirst({
             where: { id, published: true },
-            select: { ...productFields, upstreamCode: true, upstreamDetail: true }
+            select: { ...productFields, upstreamCode: true, upstreamDetail: true, revision: true }
         })
         if (!row) throw new NotFoundException()
-        const { upstreamCode, upstreamDetail, ...product } = row
-        const fresh = jsonObject(await upstream<Prisma.JsonValue>('item', { code: upstreamCode }).catch(() => null))
+        const { upstreamCode, upstreamDetail, revision, ...product } = row
+        const [cost, detailResponse] = await Promise.all([
+            platformCost(row), upstream<Prisma.JsonValue>('item', { code: upstreamCode }).catch(() => null)
+        ])
+        if (!cost) throw new NotFoundException()
+        const where = { id, upstreamCode, published: true, revision }
+        if (!(await db.product.findFirst({ where, select: { id: true } }))) throw new NotFoundException()
+        const fresh = jsonObject(detailResponse)
         if (fresh) {
-            const saved = await db.product.updateMany({ where: { id, upstreamCode, published: true }, data: { upstreamDetail: fresh } })
-            if (!saved.count) throw new NotFoundException()
+            await db.product.updateMany({
+                where: { ...where, OR: [{ upstreamDetail: { equals: Prisma.DbNull } }, { NOT: { upstreamDetail: { equals: fresh } } }] },
+                data: { upstreamDetail: fresh }
+            })
         }
         const detail = fresh ?? jsonObject(upstreamDetail)
         const description = detail?.description ?? jsonObject(product.upstreamCatalog)?.description
         return {
-            ...publicProduct(product, detail),
+            ...publicProduct(
+                { ...product, price: effectivePrice(product.price, (await activePrices(await customerAgent(cookie, ref), [id])).get(id)) },
+                detail
+            ),
+            sellerName: process.env.SHOP_SELLER_NAME || null,
+            salesTerms: process.env.SHOP_SALES_TERMS || null,
+            refundTerms: process.env.SHOP_REFUND_TERMS || null,
+            checkoutAvailable: sandboxPaymentsEnabled(),
+            descriptionMarkup: typeof description === 'string' && description.length <= 100_000 ? description : null,
             description:
                 typeof description === 'string'
                     ? description
@@ -365,10 +554,10 @@ class Shop {
         }
     }
 
-    /** 为已登录用户核对指定商品及数量的上游库存和成本，生成五分钟内可用于下单的零售报价。 */
+    /** 核对库存和成本后签发五分钟凭证，客户单价变化时更新报价记录。 */
     @Post('quotes')
     async quote(@Headers('cookie') cookie: string, @Body() body: Record<string, unknown>) {
-        const { userId } = await session(cookie)
+        const { userId, user } = await session(cookie)
         if (!body || Object.keys(body).some((key) => !['productId', 'quantity'].includes(key))) throw new BadRequestException('Unsupported quote fields')
         const productId = body.productId
         const quantity = body.quantity
@@ -383,44 +572,71 @@ class Shop {
             quantity > 99
         )
             throw new BadRequestException()
-        const product = await db.product.findFirst({ where: { id: productId, published: true } })
+        const product = await db.product.findFirst({ where: { id: productId, published: true }, select: checkoutProductFields })
         if (!product) throw new NotFoundException()
-        const fields = { num: quantity, card_id: 0 }
-        await upstream('inventoryState', { ...fields, shared_code: product.upstreamCode })
-        const cost = await liveCost(product.upstreamCode, quantity)
-        const total = product.price.times(quantity)
-        if (total.lt(cost)) throw new ServiceUnavailableException('Retail price needs review')
-        const currency = shopCurrency()
-        const quote = await db.quote.create({
-            data: {
-                userId,
-                productId,
-                code: product.upstreamCode,
-                name: product.name,
-                quantity,
-                cost,
-                total,
-                currency,
-                expiresAt: new Date(Date.now() + 5 * 60_000)
-            }
-        })
-        return { quoteId: quote.id, total: total.toFixed(2), currency, expiresAt: quote.expiresAt }
+        const cost = await supplierQuoteCost(product, quantity)
+        if (!cost) throw new NotFoundException('Product is unavailable')
+        const current = await db.product.findUnique({ where: { id: productId }, select: checkoutProductFields })
+        if (!current?.published || current.revision !== product.revision || current.upstreamCode !== product.upstreamCode) conflict()
+        const agent = user.agentId
+            ? await db.user.findUnique({ where: { id: user.agentId }, select: { id: true, role: true, inviteCode: true } })
+            : null
+        const { snapshot, version } = await checkoutTerms(db, user, current, agent, quantity)
+        const { unitPrice, total, currency } = snapshot
+        if (procurementBudget(snapshot).lt(cost)) throw new ServiceUnavailableException('Retail price needs review')
+        const idempotencyKey = randomUUID()
+        const expiresAt = Date.now() + 5 * 60_000
+        const proof: QuoteProof = { id: idempotencyKey, userId, productId, quantity, cost: cost.toString(), version, expiresAt }
+        const quoteId = encryptDelivery(JSON.stringify(proof), 'quote')
+        const where = { userId_productId: { userId, productId } }
+        const samePrice = (row: { unitPrice: Prisma.Decimal; currency: string } | null) => row?.unitPrice.eq(unitPrice) && row.currency === currency
+        if (!samePrice(await db.quote.findUnique({ where }))) {
+            await db.$transaction(async (tx) => {
+                const lockedAgent = user.agentId ? await lockUser(tx, user.agentId) : null
+                const lockedProduct = await lockProduct(tx, productId)
+                if (!lockedProduct?.published || (await checkoutTerms(tx, user, lockedProduct, lockedAgent, quantity)).version !== version) conflict()
+                const stored = await tx.quote.findUnique({ where })
+                if (samePrice(stored)) return
+                if (stored) await tx.quote.update({ where, data: { unitPrice, currency } })
+                else await tx.quote.create({ data: { userId, productId, unitPrice, currency } })
+            })
+        }
+        return { quoteId, idempotencyKey, unitPrice: unitPrice.toFixed(2), total: total.toFixed(2), currency, expiresAt: new Date(expiresAt) }
     }
 
     /** 用当前用户的有效报价创建待付款订单，同一幂等键重试时复用订单。 */
     @Post('orders')
-    async order(@Headers('cookie') cookie: string, @Headers('idempotency-key') header: string, @Body('quoteId') value: unknown) {
-        const { userId } = await session(cookie)
-        const key = idempotency(header)
-        const quoteId = input(value)
-        const find = () => db.order.findUnique({ where: { userId_key: { userId, key } }, include: { quote: true, payment: true } })
-        let row = await find()
-        if (!row) {
-            const quote = await db.quote.findFirst({ where: { id: quoteId, userId, product: { published: true } } })
-            if (!quote) throw new NotFoundException()
-            if (quote.expiresAt <= new Date()) conflict()
-            try {
-                row = await db.order.create({
+    async order(
+        @Headers('cookie') cookie: string,
+        @Headers('idempotency-key') header: string,
+        @Body('quoteId') value: unknown,
+        @Body('acknowledgement') acknowledgement: unknown
+    ) {
+        const { userId, user } = await session(cookie)
+        const credential = input(value, 1, 2048)
+        const proof = readQuoteProof(credential)
+        if (proof && proof.userId !== userId) throw new NotFoundException()
+        const quoteId = proof?.id ?? credential
+        const key = idempotency(proof && header === credential ? proof.id : header)
+        const find = (tx: Prisma.TransactionClient) => tx.order.findUnique({ where: { userId_key: { userId, key } }, include: orderFields })
+        let row
+        try {
+            row = await db.$transaction(async (tx) => {
+                const existing = await find(tx)
+                if (existing) return existing
+                if (!sandboxPaymentsEnabled()) throw new ServiceUnavailableException('Payment provider is not configured')
+                if (acknowledgement !== purchaseAcknowledgement) throw new BadRequestException('Purchase acknowledgement required')
+                if (!proof) conflict()
+                const agent = user.agentId ? await lockUser(tx, user.agentId) : null
+                const product = await lockProduct(tx, proof.productId)
+                const retry = await find(tx)
+                if (retry) return retry
+                if (!product?.published || proof.expiresAt <= Date.now()) conflict()
+                const { snapshot, version } = await checkoutTerms(tx, user, product, agent, proof.quantity)
+                if (version !== proof.version) conflict()
+                if (procurementBudget(snapshot).lt(proof.cost)) conflict()
+                await tx.orderSnapshot.create({ data: { ...snapshot, id: quoteId, cost: proof.cost, expiresAt: new Date(proof.expiresAt) } })
+                return tx.order.create({
                     data: {
                         userId,
                         key,
@@ -428,12 +644,12 @@ class Shop {
                         expiresAt: new Date(Date.now() + 15 * 60_000),
                         requestNo: String(randomInt(100_000_000, 1_000_000_000)) + String(randomInt(0, 1_000_000_000)).padStart(9, '0')
                     },
-                    include: { quote: true, payment: true }
+                    include: orderFields
                 })
-            } catch (error) {
-                if (!unique(error)) throw error
-                row = await find()
-            }
+            })
+        } catch (error) {
+            if (!unique(error)) throw error
+            row = await find(db)
         }
         if (!row || row.quoteId !== quoteId) return conflict()
         return orderView(row)
@@ -464,7 +680,7 @@ class Shop {
             where: { userId },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-            include: { quote: true, payment: true },
+            include: orderFields,
             take: 21
         })
         return { items: rows.slice(0, 20).map(orderView), nextCursor: rows.length > 20 ? rows[19].id : null }
@@ -472,7 +688,7 @@ class Shop {
 
     private async owned(cookie: string, id: string) {
         const { userId } = await session(cookie)
-        const row = await db.order.findFirst({ where: { id, userId }, include: { quote: true, payment: true } })
+        const row = await db.order.findFirst({ where: { id, userId }, include: orderFields })
         if (!row) throw new NotFoundException()
         return row
     }
@@ -515,7 +731,7 @@ class Shop {
                 if (!payment) throw new NotFoundException()
                 const { order } = payment
                 const ref = input(reference)
-                if (!order.quote.total.eq(amount(total)) || currency !== order.quote.currency) conflict()
+                if (!order.quote.total.eq(amount(total, 2, 16)) || currency !== order.quote.currency) conflict()
                 if (payment.paidAt) {
                     if (payment.reference !== ref) conflict()
                     return
@@ -523,10 +739,13 @@ class Shop {
                 const now = new Date()
                 const changed = await tx.order.updateMany({
                     where: { id: order.id, status: 'AWAITING_PAYMENT' },
-                    data: { status: order.expiresAt > now ? 'PAID' : 'REVIEW', nextCheck: now }
+                    data: order.expiresAt > now
+                        ? { status: 'PAID', nextCheck: now }
+                        : { status: 'REVIEW', nextCheck: now, reviewReason: 'LATE_PAYMENT' }
                 })
                 if (!changed.count) conflict()
                 await tx.payment.update({ where: { id: payment.id }, data: { paidAt: now, reference: ref } })
+                if (order.expiresAt > now) await captureEarning(tx, order)
             })
         } catch (error) {
             if (!unique(error)) throw error
@@ -539,34 +758,56 @@ class Shop {
 
 @Controller('admin')
 class Operations {
-    /** 校验运营密钥后手动同步上游目录，返回导入数量并记录审计。 */
+    @Get('announcement')
+    async announcement(@Headers('cookie') cookie: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
+        return { announcement: await db.siteAnnouncement.findUnique({ where: { id: 1 }, select: announcementFields }) }
+    }
+
+    @Post('announcement')
+    async saveAnnouncement(@Headers('cookie') cookie: string, @Body() body: Record<string, unknown>) {
+        const operator = (await requireRole(cookie, 'SUPER_ADMIN')).id
+        if (typeof body?.enabled !== 'boolean') throw new BadRequestException()
+        const { enabled } = body
+        const title = input(body.title, 0, 100).trim()
+        const content = input(body.content, 0, 6000).trim()
+        if (enabled && (!title || !content)) throw new BadRequestException('Title and content are required to publish')
+        return db.$transaction(async (tx) => {
+            const data = { title, content, enabled, version: randomUUID() }
+            const announcement = await tx.siteAnnouncement.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data, select: announcementFields })
+            await tx.operationAudit.create({ data: { operator, action: 'announcement.update', details: { enabled } } })
+            return { announcement }
+        })
+    }
+
+    /** 校验顶级管理员身份后手动同步上游目录，返回导入数量并记录审计。 */
     @Post('catalog/sync')
-    async sync(@Headers('x-admin-key') key: string) {
-        const operator = admin(key)
+    async sync(@Headers('cookie') cookie: string) {
+        const operator = (await requireRole(cookie, 'SUPER_ADMIN')).id
         const count = await syncCatalog()
         await db.operationAudit.create({ data: { operator, action: 'catalog.sync', details: { count } } })
         return { count }
     }
 
-    /** 校验运营密钥后查询已配置上游账号的店铺信息和余额。 */
+    /** 校验顶级管理员身份后查询已配置上游账号的店铺信息和余额。 */
     @Get('upstream/balance')
-    balance(@Headers('x-admin-key') key: string) {
-        admin(key)
+    async balance(@Headers('cookie') cookie: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
         return upstream('connect')
     }
 
-    /** 校验运营密钥后读取本地商品目录，包含未上架商品。 */
+    /** 校验顶级管理员身份后读取本地商品目录，包含未上架商品。 */
     @Get('products')
-    async products(@Headers('x-admin-key') key: string) {
-        admin(key)
+    async products(@Headers('cookie') cookie: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
         const rows = await db.product.findMany({ orderBy: { id: 'asc' }, select: { ...adminProductFields, upstreamCatalog: true } })
         return rows.map(({ upstreamCatalog, ...product }) => ({ ...product, stock: stockCount(jsonObject(upstreamCatalog)?.stock) }))
     }
 
-    /** 校验运营密钥后查询实时单件成本和库存，并返回向上取整到分的最低零售价。 */
+    /** 校验顶级管理员身份后查询实时单件成本和库存，并返回向上取整到分的最低零售价。 */
     @Get('products/:id/cost')
-    async cost(@Headers('x-admin-key') key: string, @Param('id') value: string) {
-        admin(key)
+    async cost(@Headers('cookie') cookie: string, @Param('id') value: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
         const product = await db.product.findUnique({ where: { id: productId(value) }, select: { upstreamCode: true } })
         if (!product) throw new NotFoundException()
         const [cost, inventory] = await Promise.all([
@@ -580,52 +821,260 @@ class Operations {
         }
     }
 
-    /** 校验运营密钥后更新零售价和上下架状态。上架时复查实时成本，成功后记录审计。 */
-    @Patch('products/:id')
-    async publish(@Headers('x-admin-key') key: string, @Param('id') value: string, @Body() body: Record<string, unknown>) {
-        const operator = admin(key)
+    /** 校验顶级管理员身份后更新零售价和上下架状态。上架时复查实时成本，成功后记录审计。 */
+    @Post('products/:id')
+    async publish(@Headers('cookie') cookie: string, @Param('id') value: string, @Body() body: Record<string, unknown>) {
+        const operator = (await requireRole(cookie, 'SUPER_ADMIN')).id
         const id = productId(value)
         if (typeof body?.published !== 'boolean') throw new BadRequestException()
         const published = body.published
         const price = !published && body.price === undefined ? undefined : amount(body.price)
-        const current = await db.product.findUnique({ where: { id }, select: { upstreamCode: true } })
+        if (body.revision !== undefined && (typeof body.revision !== 'number' || !Number.isInteger(body.revision) || body.revision < 0)) {
+            throw new BadRequestException('Invalid product revision')
+        }
+        const current = await db.product.findUnique({ where: { id }, select: { upstreamCode: true, revision: true } })
         if (!current) throw new NotFoundException()
-        if (price && price.lt(await liveCost(current.upstreamCode))) {
+        const storefrontCost = price ? await liveCost(current.upstreamCode) : undefined
+        if (price && storefrontCost && price.lt(storefrontCost)) {
             throw new BadRequestException('Retail price is below the current upstream cost')
         }
         return db.$transaction(async (tx) => {
-            const changed = await tx.product.updateMany({ where: { id, upstreamCode: current.upstreamCode }, data: { published, price } })
-            if (!changed.count) throw new NotFoundException()
-            const product = await tx.product.findUniqueOrThrow({ where: { id }, select: adminProductFields })
-            await tx.operationAudit.create({ data: { operator, action: 'product.update', details: { id, published, price: product.price.toFixed(2) } } })
+            const previous = await lockProduct(tx, id)
+            if (!previous) throw new NotFoundException()
+            const priceChanged = price !== undefined && !price.eq(previous.price)
+            if (previous.upstreamCode !== current.upstreamCode) conflict()
+            if (previous.revision !== current.revision || (body.revision !== undefined && previous.revision !== body.revision)) {
+                if (priceChanged || published !== previous.published) conflict()
+                return tx.product.findUniqueOrThrow({ where: { id }, select: adminProductFields })
+            }
+            const product = await tx.product.update({
+                where: { id },
+                select: adminProductFields,
+                data: { published, price, storefrontCost, revision: priceChanged || published !== previous.published ? { increment: 1 } : undefined }
+            })
+            const audit = await tx.operationAudit.create({
+                data: {
+                    operator,
+                    action: 'product.update',
+                    details: { id, published, previousPrice: previous.price.toFixed(2), price: product.price.toFixed(2) }
+                }
+            })
+            if (priceChanged && previous.price.gt(0)) {
+                const recipients = await tx.user.findMany({ where: { role: 'AGENT' }, select: { id: true } })
+                if (price.gt(previous.price)) {
+                    await tx.agentProductPrice.updateMany({
+                        where: { productId: id, price: { lt: price }, agent: { role: 'AGENT' } },
+                        data: { price, revision: randomUUID() }
+                    })
+                }
+                const currency = shopCurrency()
+                const createdAt = new Date()
+                await tx.priceChangeNotification.createMany({
+                    data: recipients.map((recipient) => ({
+                        auditId: audit.id,
+                        recipientId: recipient.id,
+                        productId: id,
+                        productName: product.name,
+                        upstreamCode: product.upstreamCode,
+                        oldPrice: previous.price,
+                        newPrice: price,
+                        currency,
+                        createdAt
+                    }))
+                })
+            }
             return product
         })
     }
 
-    /** 校验运营密钥后查询最近 100 条运营审计记录。 */
+    /** 校验顶级管理员身份后查询最近 100 条运营审计记录。 */
     @Get('audit')
-    audit(@Headers('x-admin-key') key: string) {
-        admin(key)
+    async audit(@Headers('cookie') cookie: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
         return db.operationAudit.findMany({ orderBy: { createdAt: 'desc' }, take: 100 })
     }
 
-    /** 校验运营密钥后按状态或交易编号查询最近 100 笔匹配订单，供运营核对。 */
+    /** 校验顶级管理员身份后按状态或交易编号查询最近 100 笔匹配订单，供运营核对。 */
     @Get('orders')
-    orders(@Headers('x-admin-key') key: string, @Query('reference') reference?: string, @Query('status') status?: OrderStatus) {
-        admin(key)
-        if (status && !Object.values(OrderStatus).includes(status)) throw new BadRequestException('Invalid order status')
+    async orders(@Headers('cookie') cookie: string, @Query('reference') reference?: string, @Query('status') status?: OrderStatus | 'EXCEPTIONS') {
+        await requireRole(cookie, 'SUPER_ADMIN')
+        if (status && status !== 'EXCEPTIONS' && !Object.values(OrderStatus).includes(status)) throw new BadRequestException('Invalid order status')
         if (reference !== undefined && (typeof reference !== 'string' || reference.length > 128)) throw new BadRequestException('Invalid order reference')
         return db.order.findMany({
             where: {
-                status: status || undefined,
-                OR: reference
-                    ? [{ id: reference }, { tradeNo: reference }, { requestNo: reference }, { payment: { reference } }, { payment: { id: reference } }]
-                    : undefined
+                status: status && status !== 'EXCEPTIONS' ? status : undefined,
+                AND: [
+                    ...(status === 'EXCEPTIONS' ? [{ OR: [{ status: 'REVIEW' as const }, { procurementNeedsReview: true }] }] : []),
+                    ...(reference ? [{ OR: [{ id: reference }, { tradeNo: reference }, { requestNo: reference }, { payment: { reference } }, { payment: { id: reference } }] }] : [])
+                ]
             },
             orderBy: { createdAt: 'desc' },
             take: 100,
             omit: { delivery: true, key: true },
-            include: { payment: { omit: { key: true } }, quote: { select: { name: true, total: true, cost: true, currency: true } } }
+            include: {
+                payment: { omit: { key: true } },
+                quote: { select: { name: true, quantity: true, unitPrice: true, total: true, cost: true, currency: true, agentId: true, agentPricing: true } },
+                refunds: { select: { reference: true, amount: true, quantity: true } }
+            }
+        })
+    }
+    @Get('accounts')
+    async account(@Headers('cookie') cookie: string, @Query('email') email: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
+        return { account: await db.user.findUnique({ where: { email: emailInput(email) }, select: accountFields }) }
+    }
+
+    @Post('accounts/:id/agent')
+    async changeAgent(@Headers('cookie') cookie: string, @Param('id') id: string, @Body('enabled') enabled: unknown) {
+        const operator = (await requireRole(cookie, 'SUPER_ADMIN')).id
+        if (typeof enabled !== 'boolean') throw new BadRequestException()
+        return db.$transaction(async (tx) => {
+            const target = await lockUser(tx, input(id, 1, 64))
+            if (!target) throw new NotFoundException()
+            if (target.agentId || !target.emailVerifiedAt || target.role === 'SUPER_ADMIN') throw new ForbiddenException('Account is not eligible')
+            const role = enabled ? 'AGENT' : 'CUSTOMER'
+            if (target.role === role) return tx.user.findUniqueOrThrow({ where: { id }, select: accountFields })
+            if (enabled) {
+                await tx.$queryRaw`SELECT p.id FROM "Product" p JOIN "AgentProductPrice" a ON a."productId" = p.id
+                    WHERE a."agentId" = ${id} ORDER BY p.id FOR NO KEY UPDATE OF p`
+                await tx.$executeRaw`UPDATE "AgentProductPrice" a SET price = p.price, revision = ${randomUUID()}
+                    FROM "Product" p WHERE a."agentId" = ${id} AND a."productId" = p.id AND a.price < p.price`
+            }
+            const account = await tx.user.update({ where: { id }, data: { role, inviteCode: enabled ? token() : null }, select: accountFields })
+            await tx.operationAudit.create({ data: { operator, action: enabled ? 'agent.enable' : 'agent.disable', details: { userId: id } } })
+            return account
+        })
+    }
+}
+
+const agentProductSelect = { id: true, name: true, price: true, revision: true } as const
+
+function agentProductView(
+    product: Prisma.ProductGetPayload<{ select: typeof agentProductSelect }>,
+    custom?: { price: Prisma.Decimal; revision: string } | null
+) {
+    return {
+        id: product.id,
+        name: product.name,
+        currency: shopCurrency(),
+        mainPrice: product.price.toFixed(2),
+        customPrice: custom?.price.toFixed(2) ?? null,
+        price: effectivePrice(product.price, custom?.price).toFixed(2),
+        version: digest(`${product.revision}:${custom?.revision ?? ''}`)
+    }
+}
+
+@Controller('agent')
+class Agent {
+    @Get('me')
+    async me(@Headers('cookie') cookie: string) {
+        const user = await requireRole(cookie, 'AGENT')
+        return { invitation: '/?ref=' + user.inviteCode }
+    }
+
+    @Get('products')
+    async products(@Headers('cookie') cookie: string) {
+        const user = await requireRole(cookie, 'AGENT')
+        const rows = await db.product.findMany({
+            where: { published: true },
+            orderBy: { id: 'asc' },
+            select: { ...agentProductSelect, agentPrices: { where: { agentId: user.id }, select: { price: true, revision: true } } }
+        })
+        return rows.map(({ agentPrices, ...product }) => agentProductView(product, agentPrices[0]))
+    }
+
+    @Post('products/:id/price')
+    setPrice(@Headers('cookie') cookie: string, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+        if (!body || Object.keys(body).some((key) => key !== 'price' && key !== 'version')) throw new BadRequestException()
+        return this.updatePrice(cookie, productId(id), input(body.version, 64, 64), amount(body.price))
+    }
+
+    @Post('products/:id/price/clear')
+    clearPrice(@Headers('cookie') cookie: string, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+        if (!body || Object.keys(body).some((key) => key !== 'version')) throw new BadRequestException()
+        return this.updatePrice(cookie, productId(id), input(body.version, 64, 64))
+    }
+
+    private async updatePrice(cookie: string, productId: number, version: string, price?: Prisma.Decimal) {
+        const user = await requireRole(cookie, 'AGENT')
+        return db.$transaction(async (tx) => {
+            const agent = await lockUser(tx, user.id)
+            if (agent?.role !== 'AGENT') throw new ForbiddenException()
+            const product = await lockProduct(tx, productId)
+            if (!product?.published) throw new NotFoundException()
+            const where = { agentId_productId: { agentId: user.id, productId } }
+            const old = await tx.agentProductPrice.findUnique({ where })
+            const current = agentProductView(product, old)
+            if (current.version !== version) conflict()
+            if (!old && !price) return current
+            if (price?.lt(product.price)) throw new BadRequestException('Price is below the main store price')
+            const saved = price
+                ? await tx.agentProductPrice.upsert({
+                      where,
+                      create: { agentId: user.id, productId, price },
+                      update: { price, revision: randomUUID() }
+                  })
+                : null
+            if (!saved && old) await tx.agentProductPrice.delete({ where })
+            await tx.operationAudit.create({
+                data: {
+                    operator: user.id,
+                    action: 'agent.price',
+                    details: { productId, oldPrice: old?.price.toFixed(2) ?? null, price: price?.toFixed(2) ?? null }
+                }
+            })
+            return agentProductView(product, saved)
+        })
+    }
+
+    @Get('notifications')
+    async notifications(@Headers('cookie') cookie: string, @Query('cursor') cursor?: string, @Query('unread') unread?: string) {
+        const user = await requireRole(cookie, 'AGENT')
+        const after =
+            cursor === undefined
+                ? null
+                : await db.priceChangeNotification.findFirst({
+                      where: { id: input(cursor, 1, 64), recipientId: user.id },
+                      select: { id: true, createdAt: true }
+                  })
+        if (cursor !== undefined && !after) throw new NotFoundException()
+        const where = {
+            recipientId: user.id,
+            readAt: unread === '1' ? null : undefined,
+            OR: after ? [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }] : undefined
+        }
+        const [rows, unreadCount] = await Promise.all([
+            db.priceChangeNotification.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 21 }),
+            db.priceChangeNotification.count({ where: { recipientId: user.id, readAt: null } })
+        ])
+        const products = await db.product.findMany({
+            where: { id: { in: rows.map((row) => row.productId) }, published: true },
+            select: { id: true, upstreamCode: true }
+        })
+        const codes = new Map(products.map((product) => [product.id, product.upstreamCode]))
+        const list = rows.slice(0, 20).map(({ id, productId, productName, upstreamCode, oldPrice, newPrice, currency, createdAt, readAt }) => ({
+            id,
+            productName,
+            oldPrice: oldPrice.toFixed(2),
+            newPrice: newPrice.toFixed(2),
+            currency,
+            createdAt,
+            readAt,
+            productId: codes.get(productId) === upstreamCode ? productId : null
+        }))
+        return { list, unreadCount, nextCursor: rows.length > 20 ? list[19].id : null }
+    }
+
+    @Post('notifications/:id/read')
+    async read(@Headers('cookie') cookie: string, @Param('id') id: string) {
+        const recipient = await requireRole(cookie, 'AGENT')
+        return db.$transaction(async (tx) => {
+            if ((await lockUser(tx, recipient.id))?.role !== 'AGENT') throw new ForbiddenException()
+            const where = { id: input(id, 1, 64), recipientId: recipient.id }
+            await tx.priceChangeNotification.updateMany({ where: { ...where, readAt: null }, data: { readAt: new Date() } })
+            const notification = await tx.priceChangeNotification.findFirst({ where, select: { id: true, readAt: true } })
+            if (!notification) throw new NotFoundException()
+            return notification
         })
     }
 }
@@ -644,11 +1093,10 @@ class Health {
     }
 }
 
-@Module({ controllers: [Auth, Shop, Operations, Health] })
+@Module({ controllers: [Auth, Shop, Operations, Agent, Accounts, Finance, SocialAccounts, Health] })
 class App {}
 
 async function bootstrap() {
-    operators()
     if (process.env.NODE_ENV === 'production' && process.env.SHOP_SANDBOX === '1') throw new Error('Sandbox must run outside production')
     const procurement = process.env.PROCUREMENT_ENABLED === '1'
     if (procurement) {
@@ -672,7 +1120,18 @@ async function bootstrap() {
     cleanup.unref()
     app.use((req: Request, res: Response, next: () => void) => {
         res.setHeader('Cache-Control', 'no-store')
-        if (req.method === 'POST' && /^\/api\/v1\/auth\/(login|register|verify|reset)(\/request)?\/?$/i.test(req.path)) {
+        if (req.method === 'POST' && req.headers.cookie?.includes('dayu_session=') && !/^\/api\/v1\/webhooks\//i.test(req.path)) {
+            const configured = process.env.SHOP_PUBLIC_URL
+            const expected = configured && URL.canParse(configured) ? new URL(configured).origin : null
+            const origin = req.headers.origin
+            const localOrigin =
+                process.env.NODE_ENV !== 'production' &&
+                origin &&
+                /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) &&
+                new URL(origin).host === req.headers.host
+            if (!origin || (origin !== expected && !localOrigin)) return res.status(403).json({ message: 'Invalid request origin' })
+        }
+        if (req.method === 'POST' && /^\/api\/v1\/auth\/(login|register|verify|reset|password)(\/request)?\/?$/i.test(req.path)) {
             if (!req.is('application/json')) return res.status(415).json({ message: 'JSON required' })
             const ip = req.ip ?? 'unknown'
             const now = Date.now()
@@ -684,6 +1143,18 @@ async function bootstrap() {
         next()
     })
     await app.listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '127.0.0.1')
+    if (process.env.MALL_APP_ID && process.env.MALL_APP_KEY) {
+        const refresh = async () => {
+            try {
+                await syncCatalog()
+            } catch {
+                console.error('Storefront refresh failed')
+            } finally {
+                setTimeout(() => void refresh(), 60_000).unref()
+            }
+        }
+        setTimeout(() => void refresh(), 60_000).unref()
+    }
     if (procurement) {
         const tick = async () => {
             try {

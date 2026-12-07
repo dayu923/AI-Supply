@@ -1,0 +1,16 @@
+.money {
+    color: var(--color-ink);
+}
+
+.money,
+.money-input,
+.ant-input-number.money-input input {
+    font-variant-numeric: tabular-nums;
+}
+
+.money .money-currency {
+    margin-inline-end: .3em;
+    color: var(--color-muted);
+    font-size: max(.52em, var(--text-caption));
+    font-weight: 600;
+}

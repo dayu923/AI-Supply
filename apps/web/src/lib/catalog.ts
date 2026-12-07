@@ -14,11 +14,17 @@ export type Product = {
     price: string
     currency: string
     category_id: number
+    categoryName?: string
     cover?: string | null
     tags?: string[]
     stock?: string | number | null
     deliveryWay?: 0 | 1 | null
     description?: string | null
+    sellerName?: string | null
+    salesTerms?: string | null
+    refundTerms?: string | null
+    descriptionMarkup?: string | null
+    checkoutAvailable?: boolean
 }
 
 function parseList<T>(body: unknown, isItem: (value: unknown) => value is T): T[] {
@@ -53,11 +59,14 @@ function isProduct(value: unknown): value is Product {
         typeof value.currency === 'string' &&
         'category_id' in value &&
         typeof value.category_id === 'number' &&
+        (!('categoryName' in value) || typeof value.categoryName === 'string') &&
         (!('cover' in value) || value.cover === null || typeof value.cover === 'string') &&
         (!('tags' in value) || (Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === 'string'))) &&
         (!('stock' in value) || value.stock === null || typeof value.stock === 'number' || typeof value.stock === 'string') &&
         (!('deliveryWay' in value) || value.deliveryWay === null || value.deliveryWay === 0 || value.deliveryWay === 1) &&
-        (!('description' in value) || value.description === null || typeof value.description === 'string')
+        (!('checkoutAvailable' in value) || typeof value.checkoutAvailable === 'boolean') &&
+        (!('description' in value) || value.description === null || typeof value.description === 'string') &&
+        (!('descriptionMarkup' in value) || value.descriptionMarkup === null || typeof value.descriptionMarkup === 'string')
     )
 }
 
@@ -90,13 +99,15 @@ export async function getCategories(): Promise<Category[]> {
     return parseCategories(await request('/catalog/categories'))
 }
 
-export async function getProducts(categoryId: number): Promise<Product[]> {
-    return parseProducts(await request('/catalog/products?categoryId=' + categoryId))
+export async function getProducts(selection: number | 'recommended', ref = ''): Promise<Product[]> {
+    const params = selection === 'recommended' ? new URLSearchParams({ recommended: '1' }) : new URLSearchParams({ categoryId: String(selection) })
+    if (ref) params.set('ref', ref)
+    return parseProducts(await request('/catalog/products?' + params))
 }
 
-export async function getProduct(id: number): Promise<Product | null> {
+export async function getProduct(id: number, ref = ''): Promise<Product | null> {
     try {
-        const body = await request('/catalog/products/' + id)
+        const body = await request('/catalog/products/' + id + (ref ? '?' + new URLSearchParams({ ref }) : ''))
         if (!isProduct(body)) throw new ApiError('Invalid server response', 502)
         return body
     } catch (error) {

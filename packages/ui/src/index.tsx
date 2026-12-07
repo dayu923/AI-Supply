@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import brand from './brand.svg'
 
 export type Locale = 'zh' | 'en'
 
@@ -37,17 +38,7 @@ export function LanguageSwitch({ locale, onChange }: { locale: Locale; onChange:
 }
 
 export function Brand() {
-    return (
-        <span className="inline-flex items-center gap-2.5" aria-label="DAYU AI SUPPLY">
-            <span className="brand-mark" aria-hidden="true">
-                <span />
-            </span>
-            <span className="text-[17px] font-black tracking-[-0.07em] text-ink">
-                DAYU<span className="text-primary">.</span>
-                <span className="ml-1 font-semibold tracking-[-0.04em]">AI</span>
-            </span>
-        </span>
-    )
+    return <img className="brand-logo" src={brand} alt="DAYU.AI" width={668} height={192} />
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {

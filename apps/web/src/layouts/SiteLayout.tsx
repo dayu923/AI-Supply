@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { Link, NavLink, useLocation, useOutlet } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Handshake, Menu, MessageCircle, X } from 'lucide-react'
@@ -6,10 +6,11 @@ import { Brand, LanguageSwitch } from '@dayu/ui'
 import { useSession } from '../lib/session'
 import { useI18n } from '../i18n'
 import { ListSkeleton } from '../components/Skeleton'
+import { AccountMenu } from './AccountMenu'
+import { Announcement } from '../components/Announcement'
 
-function scrollToLocation(hash: string) {
-    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
-    else window.scrollTo(0, 0)
+function scrollToAnchor(hash: string) {
+    document.getElementById(hash.slice(1))?.scrollIntoView()
 }
 
 export function SiteHeader() {
@@ -19,11 +20,9 @@ export function SiteHeader() {
     const session = useSession()
     const links = [
         { to: '/', label: t.home, end: true },
-        { to: '/#catalog', label: t.explore, end: true },
+        { to: '/catalog', label: t.explore, end: true },
         { to: '/partners', label: t.partners },
-        { to: '/help', label: t.helpCenter },
-        { to: '/account', label: t.account },
-        ...(session.isSuccess && !session.isError ? [{ to: '/orders', label: t.orders }] : [])
+        { to: '/help', label: t.helpCenter }
     ]
     useEffect(() => {
         if (!open) return
@@ -46,9 +45,9 @@ export function SiteHeader() {
                 <NavLink to="/" end className="nav-link">
                     {t.home}
                 </NavLink>
-                <Link to="/#catalog" className="nav-link">
+                <NavLink to="/catalog" end className="nav-link">
                     {t.explore}
-                </Link>
+                </NavLink>
                 <NavLink to="/partners" className="nav-link nav-feature nav-feature-gold">
                     <Handshake aria-hidden="true" />
                     {t.partners}
@@ -58,14 +57,11 @@ export function SiteHeader() {
                 </NavLink>
             </nav>
             <div className="header-actions">
-                {session.isSuccess && !session.isError && (
-                    <NavLink to="/orders" className="header-text-link">
-                        {t.orders}
-                    </NavLink>
+                {session.isSuccess ? (
+                    <AccountMenu key={location.key + session.data.id} user={session.data} onOpen={() => setOpen(false)} />
+                ) : (
+                    <Link className="header-text-link header-cta" to="/auth">{t.signIn}</Link>
                 )}
-                <Link className="header-text-link header-cta" to={session.isSuccess ? '/account' : '/auth'}>
-                    {session.isSuccess ? t.account : t.signIn}
-                </Link>
                 <LanguageSwitch locale={locale} onChange={setLocale} />
                 <button
                     className="mobile-menu-button"
@@ -113,41 +109,37 @@ export function SiteLayout() {
     const path = location.pathname.replace(/\/+$/, '') || '/'
     const isAuth = path === '/auth'
     const help = path === '/help' || path.startsWith('/help/')
-    const home = !help && !['/orders', '/messages', '/account', '/auth', '/partners'].includes(path) && !path.startsWith('/product/')
+    const catalog = path === '/catalog'
+    const orders = path === '/orders' || path.startsWith('/orders/')
+    const home = !catalog && !help && !orders && !['/messages', '/account', '/auth', '/partners'].includes(path) && !path.startsWith('/product/')
 
     useEffect(() => {
         document.title = home
             ? t.pageTitle
-            : `DAYU.AI · ${help ? t.helpCenter : path === '/orders' ? t.orders : path === '/messages' ? t.messages : path === '/account' ? t.account : path === '/partners' ? t.partners : path === '/auth' ? t.signIn : service.productTitle}`
+            : `DAYU.AI · ${catalog ? t.catalogFirst : help ? t.helpCenter : orders ? t.myOrders : path === '/messages' ? t.messages : path === '/account' ? t.account : path === '/partners' ? t.partners : path === '/auth' ? t.signIn : service.productTitle}`
         document.querySelector('meta[name="description"]')?.setAttribute('content', t.description)
-    }, [home, help, path, service, t])
+    }, [home, help, catalog, orders, path, service, t])
 
-    useEffect(() => {
-        scrollToLocation(location.hash)
+    useLayoutEffect(() => {
+        if (location.hash) scrollToAnchor(location.hash)
+        else window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
     }, [location.key, location.hash])
-
-    function afterEnter(phase: string) {
-        if (phase === 'visible') scrollToLocation(location.hash)
-    }
 
     return (
         <div className={`site-shell${isAuth ? ' auth-shell' : ''}`}>
             <SiteHeader />
+            <Announcement />
             <main id={home ? 'top' : undefined}>
-                <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                        key={location.pathname}
-                        className={`page-motion ${home ? 'home-main' : path === '/partners' ? 'partner-main' : 'service-main'}`}
-                        variants={{ hidden: { opacity: 0, y: 14 }, visible: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -8 } }}
-                        initial="hidden"
-                        animate="visible"
-                        exit="exit"
-                        transition={{ duration: 0.22, ease: 'easeOut' }}
-                        onAnimationComplete={afterEnter}
-                    >
-                        <Suspense fallback={<ListSkeleton label={service.loading} />}>{outlet}</Suspense>
-                    </motion.div>
-                </AnimatePresence>
+                <motion.div
+                    key={location.pathname}
+                    className={`page-motion ${home || catalog ? 'home-main' : path === '/partners' ? 'partner-main' : 'service-main'}`}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.22, ease: 'easeOut' }}
+                    onAnimationComplete={() => { if (location.hash) scrollToAnchor(location.hash) }}
+                >
+                    <Suspense fallback={<ListSkeleton label={service.loading} />}>{outlet}</Suspense>
+                </motion.div>
             </main>
             <footer id="footer">
                 <div className="footer-top">
@@ -158,7 +150,7 @@ export function SiteLayout() {
                     <div className="footer-links">
                         <strong>{t.quickLinks}</strong>
                         <Link to="/">{t.home}</Link>
-                        <Link to="/#catalog">{t.explore}</Link>
+                        <Link to="/catalog">{t.explore}</Link>
                         <Link to="/partners">{t.partners}</Link>
                         <Link to="/help">{t.helpCenter}</Link>
                     </div>

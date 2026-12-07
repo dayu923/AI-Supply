@@ -1,7 +1,7 @@
-﻿import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common'
-import { createHash, createCipheriv, createDecipheriv, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException, ServiceUnavailableException } from '@nestjs/common'
+import { createHash, createHmac, createCipheriv, createDecipheriv, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
-import { Prisma, PrismaClient } from '../generated/prisma'
+import { Prisma, PrismaClient, Role } from '../generated/prisma'
 
 export const db = new PrismaClient()
 export const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
@@ -20,6 +20,12 @@ export function compare(a: string, b: string) {
     return left.length === right.length && timingSafeEqual(left, right)
 }
 
+export async function verifyPassword(hash: string, password: unknown) {
+    const [salt, expected] = hash.split(':')
+    const actual = await derive(input(password, 1, 128), salt, 64) as Buffer
+    if (!compare(actual.toString('hex'), expected)) throw new ForbiddenException()
+}
+
 export async function session(cookie?: string) {
     const secret = cookie
         ?.split(';')
@@ -32,56 +38,51 @@ export async function session(cookie?: string) {
     return row
 }
 
-export function operators(): Array<[string, string]> {
-    const value = process.env.SHOP_OPERATORS
-    if (!value) return []
-    const entries = JSON.parse(value)
-    if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw new Error('SHOP_OPERATORS must map operator names to unique keys')
-    const result = Object.entries(entries)
-    if (
-        !result.every(([name, key]) => /^[a-zA-Z0-9_-]{1,64}$/.test(name) && typeof key === 'string' && /^[a-f0-9]{64}$/.test(key)) ||
-        new Set(result.map(([, key]) => key)).size !== result.length
-    )
-        throw new Error('Invalid SHOP_OPERATORS names or keys')
-    return result as Array<[string, string]>
+export async function requireRole(cookie: string | undefined, role: Role) {
+    const { user } = await session(cookie)
+    if (user.role !== role) throw new ForbiddenException()
+    return user
 }
 
-export function admin(key?: string) {
-    if (key) {
-        const operator = operators().find(([, secret]) => compare(key, secret))
-        if (operator) return operator[0]
-        if (process.env.NODE_ENV !== 'production' && process.env.ADMIN_KEY && compare(key, process.env.ADMIN_KEY)) return 'local-admin'
+export function amount(value: unknown, scale = 2, maxIntegralDigits = 12) {
+    if (typeof value !== 'string' && typeof value !== 'number') throw new BadRequestException('Invalid amount')
+    const text = String(value)
+    if (!/^\d+(\.\d{1,6})?$/.test(text) || text.split('.')[0].length > maxIntegralDigits) throw new BadRequestException('Invalid amount')
+    const result = new Prisma.Decimal(text)
+    if (!result.gt(0) || result.decimalPlaces() > scale || (typeof value === 'number' && result.times(10 ** scale).gt(Number.MAX_SAFE_INTEGER))) {
+        throw new BadRequestException('Invalid amount')
     }
-    throw new UnauthorizedException()
+    return result
 }
 
-export function amount(value: unknown, scale = 2) {
-    if (!['string', 'number'].includes(typeof value) || !/^\d{1,12}(\.\d{1,6})?$/.test(String(value))) throw new BadRequestException('Invalid amount')
-    const result = new Prisma.Decimal(String(value))
-    if (!result.gt(0) || result.decimalPlaces() > scale) throw new BadRequestException('Invalid amount')
-    return result
+export function procurementBudget(quote: { total: Prisma.Decimal; rewardKind?: string | null; rewardAmount?: Prisma.Decimal | null }) {
+    return quote.total.minus(quote.rewardKind === 'AGENT' ? quote.rewardAmount ?? 0 : 0)
 }
 
 export function conflict(): never {
     throw new ConflictException('Conflicting request or order state')
 }
 
-function deliveryKey() {
-    const key = process.env.DELIVERY_KEY ?? ''
-    if (!/^[a-f0-9]{64}$/i.test(key)) throw new Error('DELIVERY_KEY must be a 32-byte hex key')
-    return Buffer.from(key, 'hex')
+type EncryptionPurpose = 'delivery' | 'payout' | 'quote'
+
+function encryptionKey(purpose: EncryptionPurpose) {
+    const { DELIVERY_KEY: delivery, PAYOUT_KEY: payout } = process.env
+    const key = purpose === 'delivery' ? delivery : purpose === 'payout' ? payout || delivery : delivery || payout
+    if (!key || !/^[a-f0-9]{64}$/i.test(key)) throw new ServiceUnavailableException('Encryption is not configured')
+    const bytes = Buffer.from(key, 'hex')
+    return purpose === 'quote' ? createHmac('sha256', bytes).update('dayu-quote-v1').digest() : bytes
 }
 
-export function encryptDelivery(value: string) {
+export function encryptDelivery(value: string, purpose: EncryptionPurpose = 'delivery') {
     const nonce = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', deliveryKey(), nonce)
+    const cipher = createCipheriv('aes-256-gcm', encryptionKey(purpose), nonce)
     const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
     return [nonce, cipher.getAuthTag(), encrypted].map((part) => part.toString('hex')).join(':')
 }
 
-export function decryptDelivery(value: string) {
+export function decryptDelivery(value: string, purpose: EncryptionPurpose = 'delivery') {
     const [nonce, tag, encrypted] = value.split(':').map((part) => Buffer.from(part, 'hex'))
-    const decipher = createDecipheriv('aes-256-gcm', deliveryKey(), nonce)
+    const decipher = createDecipheriv('aes-256-gcm', encryptionKey(purpose), nonce)
     decipher.setAuthTag(tag)
     return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8')
 }

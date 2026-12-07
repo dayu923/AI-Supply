@@ -87,55 +87,6 @@
 .service-grid > .service-card:last-child {
     grid-column: 2;
 }
-.product-detail {
-    background: #fff;
-    color: var(--color-ink);
-}
-.product-detail h2 {
-    margin-top: 13px;
-    line-height: 1.5;
-}
-.product-detail .section-kicker {
-    color: var(--color-primary);
-}
-.product-detail .price {
-    margin: 16px 0;
-    color: var(--color-ink);
-    font-size: 31px;
-}
-.product-detail .muted-note {
-    color: var(--color-muted);
-}
-.product-detail .secondary-button {
-    margin-top: 5px;
-    border-color: var(--color-primary);
-    background: var(--color-primary);
-    color: #fff;
-}
-.product-detail .secondary-button:hover:not(:disabled) {
-    background: var(--color-primary-dark);
-    color: #fff;
-}
-.detail-cover {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1.55;
-    margin-bottom: 22px;
-    border-radius: 12px;
-    background: var(--color-primary-soft);
-    overflow: hidden;
-}
-.detail-cover img {
-    position: relative;
-    z-index: 1;
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-.detail-cover img[hidden] {
-    display: none;
-}
 .service-form {
     display: grid;
     gap: 16px;
@@ -148,6 +99,7 @@
     font-size: 12px;
     font-weight: 750;
 }
+.service-input,
 .service-form input:not([type='checkbox']),
 .captcha-form input:not([type='range']) {
     width: 100%;
@@ -162,6 +114,7 @@
         border-color 0.2s,
         box-shadow 0.2s;
 }
+.service-input:focus,
 .service-form input:focus {
     border-color: var(--color-primary);
     box-shadow: 0 0 0 3px #315c9220;
@@ -471,6 +424,14 @@
 .checkout-dialog-content {
     padding: 34px;
 }
+.announcement-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.announcement-dialog p { white-space: pre-wrap; }
 .dialog-symbol {
     display: grid;
     place-items: center;
@@ -593,12 +554,8 @@
     width: 16px;
     height: 16px;
 }
-.detail-cover {
-    border-radius: 24px;
-}
 @media (max-width: 960px) {
     .service-row,
-    .detail-cover,
     .checkout-dialog {
         border-radius: 30px;
     }
@@ -1015,6 +972,7 @@
 .auth-field-label {
     font-size: var(--text-label);
 }
+.service-input,
 .service-form input:not([type='checkbox']),
 .captcha-form input:not([type='range']),
 .auth-field input {
@@ -1076,6 +1034,7 @@
     .auth-shell .auth-card {
         padding: 30px 22px;
     }
+    .service-input,
     .service-form input:not([type='checkbox']),
     .auth-field input,
     .product-search {

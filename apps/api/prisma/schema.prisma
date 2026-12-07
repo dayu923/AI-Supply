@@ -8,6 +8,12 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum Role {
+  CUSTOMER
+  AGENT
+  SUPER_ADMIN
+}
+
 model User {
   id           String    @id @default(uuid())
   email        String    @unique
@@ -17,9 +23,27 @@ model User {
   verifyUntil  DateTime?
   resetHash    String?   @unique
   resetUntil   DateTime?
+  promoCode    String? @unique
+  referrerId   String?
+  referrer     User? @relation("Referrals", fields: [referrerId], references: [id], onDelete: Restrict)
+  referrals    User[] @relation("Referrals")
+  earnings     Earning[]
+  withdrawals  Withdrawal[]
+  payout       PayoutAccount?
+  identities   SocialIdentity[]
   sessions     Session[]
   quotes       Quote[]
+  orderSnapshots OrderSnapshot[]
   orders       Order[]
+  role         Role @default(CUSTOMER)
+  agentId      String?
+  agent        User? @relation("AgentCustomers", fields: [agentId], references: [id], onDelete: Restrict)
+  customers    User[] @relation("AgentCustomers")
+  inviteCode   String? @unique
+  agentPrices  AgentProductPrice[]
+  notifications PriceChangeNotification[]
+  @@index([agentId])
+  @@index([role])
 }
 
 model Session {
@@ -39,14 +63,42 @@ model Product {
   cover        String?
   price        Decimal @db.Decimal(18, 2)
   upstreamCost Decimal? @db.Decimal(18, 6)
+  storefrontCost Decimal? @db.Decimal(18, 6)
   upstreamCatalog Json?
   upstreamDetail Json?
   published    Boolean @default(false)
   quotes       Quote[]
+  orderSnapshots OrderSnapshot[]
+  revision     Int @default(0)
+  agentPrices  AgentProductPrice[]
+}
+
+model AgentProductPrice {
+  agentId   String
+  agent     User @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  price     Decimal @db.Decimal(18, 2)
+  revision  String @default(uuid())
+
+  @@id([agentId, productId])
+  @@index([productId])
 }
 
 model Quote {
-  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id])
+  unitPrice Decimal  @db.Decimal(18, 2)
+  currency  String
+  updatedAt DateTime @default(now()) @updatedAt
+  @@id([userId, productId])
+  @@index([productId])
+}
+
+model OrderSnapshot {
+  id        String   @id
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   productId Int
@@ -56,9 +108,19 @@ model Quote {
   quantity  Int
   cost      Decimal  @db.Decimal(18, 6)
   total     Decimal  @db.Decimal(18, 2)
+  mainPrice Decimal? @db.Decimal(18, 2)
+  beneficiaryId String?
+  rewardKind String?
+  rewardAmount Decimal? @db.Decimal(18, 2)
+  ruleVersion String?
+  holdDays Int @default(7)
+  unitPrice Decimal  @db.Decimal(18, 2)
+  agentId   String?
+  agentPricing Boolean @default(false)
   currency  String
   expiresAt DateTime
   order     Order?
+  @@index([agentId])
 }
 
 enum OrderStatus {
@@ -67,6 +129,7 @@ enum OrderStatus {
   RECONCILING
   DELIVERED
   REVIEW
+  REFUNDED
 }
 
 model Order {
@@ -74,16 +137,22 @@ model Order {
   userId        String
   user          User        @relation(fields: [userId], references: [id])
   quoteId       String      @unique
-  quote         Quote       @relation(fields: [quoteId], references: [id])
+  quote         OrderSnapshot @relation(fields: [quoteId], references: [id])
   key           String
   status        OrderStatus @default(AWAITING_PAYMENT)
   requestNo     String      @unique
   tradeNo       String?     @unique
   procurementAmount Decimal? @db.Decimal(18, 6)
+  procurementDispatchedAt DateTime?
+  procurementNeedsReview Boolean @default(false)
+  reviewReason String?
   delivery      String?
   createdAt     DateTime    @default(now())
   expiresAt     DateTime
   nextCheck     DateTime    @default(now())
+  settlesAt DateTime?
+  earning Earning?
+  refunds OrderRefund[]
   payment       Payment?
   @@unique([userId, key])
   @@index([status, nextCheck])
@@ -110,5 +179,118 @@ model OperationAudit {
   action     String
   details    Json
   createdAt  DateTime @default(now())
+  notifications PriceChangeNotification[]
   @@index([createdAt])
+}
+
+model PriceChangeNotification {
+  id           String @id @default(uuid())
+  auditId      String
+  audit        OperationAudit @relation(fields: [auditId], references: [id], onDelete: Restrict)
+  recipientId  String
+  recipient    User @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  productId    Int
+  productName  String
+  upstreamCode String
+  oldPrice     Decimal @db.Decimal(18, 2)
+  newPrice     Decimal @db.Decimal(18, 2)
+  currency     String
+  createdAt    DateTime @default(now())
+  readAt       DateTime?
+
+  @@unique([auditId, recipientId])
+  @@index([recipientId, createdAt, id])
+}
+
+model Earning {
+  orderId String @id
+  order Order @relation(fields: [orderId], references: [id])
+  beneficiaryId String
+  beneficiary User @relation(fields: [beneficiaryId], references: [id])
+  firstBuyerId String? @unique
+  kind String
+  currency String
+  amount Decimal @db.Decimal(18,2)
+  reversed Decimal @default(0) @db.Decimal(18,2)
+  createdAt DateTime @default(now())
+  @@index([beneficiaryId,currency,createdAt])
+}
+
+model OrderRefund {
+  reference String @id
+  orderId String
+  order Order @relation(fields: [orderId], references: [id])
+  quantity Int
+  amount Decimal @db.Decimal(18,2)
+  reversal Decimal @db.Decimal(18,2)
+  operator String
+  createdAt DateTime @default(now())
+  @@index([orderId])
+}
+
+model PayoutAccount {
+  userId String @id
+  user User @relation(fields: [userId], references: [id])
+  encrypted String
+  suffix String?
+  channel PayoutChannel?
+  verified Boolean @default(false)
+  revision String @default(uuid())
+}
+
+enum PayoutChannel {
+  ALIPAY
+  WECHAT
+}
+
+enum WithdrawalStatus {
+  REQUESTED
+  PROCESSING
+  PAID
+  RETURNED
+}
+
+model Withdrawal {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  key String
+  amount Decimal @db.Decimal(18,2)
+  currency String
+  destination String
+  suffix String?
+  channel PayoutChannel?
+  status WithdrawalStatus @default(REQUESTED)
+  handlerId String?
+  receipt String? @unique
+  note String?
+  createdAt DateTime @default(now())
+  @@unique([userId,key])
+  @@index([userId,currency,status])
+  @@index([status, createdAt, id])
+}
+
+model SocialIdentity {
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  provider String
+  subject String
+  @@id([userId,provider])
+  @@unique([provider,subject])
+}
+
+model SocialChallenge {
+  sessionHash String
+  provider String
+  stateHash String @unique
+  expiresAt DateTime
+  @@id([sessionHash,provider])
+}
+
+model SiteAnnouncement {
+  id      Int     @id
+  title   String
+  content String
+  enabled Boolean
+  version String
 }

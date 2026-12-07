@@ -46,46 +46,10 @@ input:focus-visible {
     outline-offset: 3px;
 }
 
-.brand-mark {
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    background: var(--color-primary);
-    transform: rotate(-8deg);
-}
-.brand-mark::before,
-.brand-mark::after,
-.brand-mark span {
-    content: '';
-    position: absolute;
+.brand-logo {
     display: block;
-    width: 15px;
-    height: 15px;
-    border: 3px solid white;
-    border-radius: 4px;
-    transform: rotate(45deg);
-}
-.brand-mark::before {
-    left: 7px;
-    top: 6px;
-    border-right-color: transparent;
-    border-bottom-color: transparent;
-}
-.brand-mark::after {
-    right: 7px;
-    bottom: 6px;
-    border-left-color: transparent;
-    border-top-color: transparent;
-}
-.brand-mark span {
-    width: 5px;
-    height: 5px;
-    border: 0;
-    border-radius: 50%;
-    background: var(--color-highlight);
+    width: auto;
+    height: 36px;
 }
 
 .button-primary {

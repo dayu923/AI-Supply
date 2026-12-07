@@ -7,27 +7,31 @@ export class ApiError extends Error {
 }
 
 export type Page<T> = { list: T[]; total: number; count?: number }
+export type AnnouncementResponse = { announcement: { title: string; content: string; enabled: boolean; version: string } | null }
 export type Order = {
     id: string
     name: string
     quantity: number
     total: string
+    refundedAmount?: string
+    refundedQuantity?: number
     currency: string
     paymentId?: string
     checkoutAvailable: boolean
     expiresAt: string
-    status: 'AWAITING_PAYMENT' | 'PAID' | 'RECONCILING' | 'DELIVERED' | 'REVIEW'
+    status: 'AWAITING_PAYMENT' | 'PAID' | 'RECONCILING' | 'DELIVERED' | 'REVIEW' | 'REFUNDED'
 }
 
 export async function request<T>(path: string, body?: object, key?: string): Promise<T> {
+    const multipart = body instanceof FormData
     const response = await fetch('/api/v1' + path, {
         credentials: 'same-origin',
         ...(body === undefined
             ? {}
             : {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) },
-                  body: JSON.stringify(body)
+                  headers: { ...(!multipart && { 'Content-Type': 'application/json' }), ...(key ? { 'Idempotency-Key': key } : {}) },
+                  body: multipart ? body : JSON.stringify(body)
               })
     })
     const data = await response.json().catch(() => null)

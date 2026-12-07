@@ -16,9 +16,6 @@
     display: inline-flex;
     padding: 16px;
 }
-.sidebar-brand .brand-mark {
-    background: var(--lg-brand-gradient);
-}
 .sidebar-label {
     margin: 53px 14px 14px;
     color: var(--color-muted);
@@ -287,4 +284,20 @@
     .admin-page {
         animation: none;
     }
+}
+
+.settlement-qr {
+    display: block;
+    width: min(240px, 100%);
+    height: auto;
+    margin-block: 10px;
+    padding: 8px;
+    background: white;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+}
+
+.service-form .announcement-enabled {
+    display: flex;
+    align-items: center;
 }

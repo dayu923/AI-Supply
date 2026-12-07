@@ -195,9 +195,10 @@
 }
 .plan-price {
     margin: 22px 0;
-    font-size: 58px;
-    font-weight: 850;
-    letter-spacing: -0.06em;
+    font-size: var(--text-page-title);
+}
+.plan-price .money {
+    font-weight: 700;
 }
 .plan-price small {
     color: #858994;
@@ -205,8 +206,8 @@
     font-weight: 500;
     letter-spacing: 0;
 }
-.premium .plan-price {
-    color: #efd08b;
+.premium .plan-price .money {
+    color: inherit;
 }
 .plan-notice {
     display: flex;

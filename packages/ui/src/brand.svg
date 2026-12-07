@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="39 32 668 192" role="img" fill="#18213F" fill-rule="evenodd">
+  <title>DAYU.AI · 小包</title>
+  <defs>
+    <linearGradient id="parcel-color" gradientUnits="userSpaceOnUse" x1="50" y1="40" x2="206" y2="216">
+      <stop stop-color="#315EF5"/>
+      <stop offset="1" stop-color="#7847DB"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#parcel-color)" d="M71 40H141Q148 40 153 45L201 93Q206 98 206 105V161Q206 177 190 183L187 204Q185 216 173 216H155Q145 216 145 206V190H109V206Q109 216 99 216H81Q69 216 67 204L63 182Q50 177 50 161V61Q50 40 71 40ZM80 106A13 13 0 1 0 106 106A13 13 0 1 0 80 106ZM144 106A13 13 0 1 0 170 106A13 13 0 1 0 144 106ZM99 135Q128 149 159 128Q153 159 132 163Q111 166 99 135Z"/>
+  <g transform="translate(236 77) scale(.94)">
+    <path d="M0 0H28C58 0 77 20 77 50S58 100 28 100H0ZM19 17V83H27C47 83 57 71 57 50S47 17 27 17Z"/>
+    <path transform="translate(81)" d="M33 0H53L86 100H65L58 78H28L21 100H0ZM33 62H53L43 32Z"/>
+    <path transform="translate(162)" d="M0 0H22L43 36L64 0H86L54 55V100H32V55Z"/>
+    <path transform="translate(253)" d="M0 0H20V63C20 77 26 84 39 84S58 77 58 63V0H78V64C78 89 64 102 39 102S0 89 0 64Z"/>
+    <circle cx="352" cy="90" r="10"/>
+    <path transform="translate(371)" d="M33 0H53L86 100H65L58 78H28L21 100H0ZM33 62H53L43 32Z"/>
+    <path d="M469 0H489V100H469Z"/>
+  </g>
+</svg>

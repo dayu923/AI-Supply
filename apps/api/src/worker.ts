@@ -1,5 +1,9 @@
-import { amount, db, encryptDelivery } from './store'
+import { Logger } from '@nestjs/common'
+import type { Prisma } from '../generated/prisma'
+import { amount, db, encryptDelivery, procurementBudget } from './store'
 import { upstream } from './upstream'
+
+const logger = new Logger('Procurement')
 
 export async function runWorker() {
     const now = new Date()
@@ -17,28 +21,34 @@ export async function runWorker() {
         const where = { id: order.id, status: 'RECONCILING' as const, nextCheck }
 
         let tradeNo = order.tradeNo
+        let procurementAmount = order.procurementAmount ?? null
+        const budget = procurementBudget(order.quote)
         try {
             if (order.status === 'PAID') {
                 const { quote } = order
                 if (!quote.product.published || quote.product.upstreamCode !== quote.code) {
-                    await db.order.updateMany({ where: claim, data: { status: 'REVIEW' } })
+                    await db.order.updateMany({ where: claim, data: { status: 'REVIEW', reviewReason: 'PRODUCT_CHANGED' } })
                     continue
                 }
                 const fields = { num: quote.quantity, card_id: 0 }
                 let increased: boolean
                 try {
                     const valuation = await upstream<{ price: unknown }>('valuation', { ...fields, code: quote.code })
-                    increased = amount(valuation?.price, 6).gt(quote.cost)
+                    const cost = amount(valuation?.price, 6)
+                    increased = cost.gt(quote.cost) || cost.gt(budget)
                 } catch {
                     // No trade request was sent. A later worker can retry the price check.
                     continue
                 }
                 if (increased) {
-                    await db.order.updateMany({ where: claim, data: { status: 'REVIEW' } })
+                    await db.order.updateMany({ where: claim, data: { status: 'REVIEW', reviewReason: 'COST_LIMIT' } })
                     continue
                 }
                 // Persist the dispatch boundary before making a call that may debit the account.
-                const dispatch = await db.order.updateMany({ where: claim, data: { status: 'RECONCILING' } })
+                const dispatch = await db.order.updateMany({
+                    where: { ...claim, quote: { product: { published: true, upstreamCode: quote.code } } },
+                    data: { status: 'RECONCILING', procurementDispatchedAt: new Date() }
+                })
                 if (!dispatch.count) continue
                 const result = await upstream<{ tradeNo?: unknown; amount?: unknown }>('trade', {
                     ...fields,
@@ -48,13 +58,17 @@ export async function runWorker() {
                 })
                 if (typeof result?.tradeNo === 'string' && result.tradeNo) {
                     tradeNo = result.tradeNo
-                    let procurementAmount
                     try {
                         procurementAmount = amount(result.amount, 6)
                     } catch {
                         /* The trade number remains usable for reconciliation. */
                     }
-                    await db.order.updateMany({ where, data: { tradeNo, procurementAmount } })
+                    const procurementNeedsReview = procurementAmount === null || procurementAmount.gt(quote.cost) || procurementAmount.gt(budget)
+                    const recorded = await db.order.updateMany({
+                        where: { ...where, status: { in: ['RECONCILING', 'REVIEW'] } },
+                        data: { tradeNo, procurementAmount, procurementNeedsReview }
+                    })
+                    if (recorded.count && procurementNeedsReview) logger.warn(`Order ${order.id} requires procurement cost reconciliation`)
                 }
             }
 
@@ -64,16 +78,22 @@ export async function runWorker() {
             )
             if (!result || ![true, 1, '1'].some((value) => value === result.found) || typeof result.trade_no !== 'string' || !result.trade_no) continue
             if (tradeNo && tradeNo !== result.trade_no) {
-                await db.order.updateMany({ where, data: { status: 'REVIEW' } })
+                await db.order.updateMany({ where, data: { status: 'REVIEW', reviewReason: 'TRADE_MISMATCH' } })
                 continue
             }
-            const data: { tradeNo: string; status?: 'DELIVERED' | 'REVIEW'; delivery?: string } = { tradeNo: result.trade_no }
-            if ([2, 3, 4].includes(Number(result.status)) || Number(result.delivery_status) === 4) data.status = 'REVIEW'
+            const data: Prisma.OrderUpdateManyMutationInput = { tradeNo: result.trade_no }
+            if ([2, 3, 4].includes(Number(result.status)) || Number(result.delivery_status) === 4) {
+                data.status = 'REVIEW'
+                data.reviewReason = 'UPSTREAM_REFUND'
+            }
             if (Number(result.status) === 1 && Number(result.delivery_status) === 1 && typeof result.secret === 'string' && result.secret.trim()) {
                 data.status = 'DELIVERED'
                 data.delivery = encryptDelivery(result.secret)
+                data.settlesAt = new Date(Date.now() + (order.quote.holdDays ?? 7) * 86_400_000)
+                data.procurementNeedsReview = procurementAmount === null || procurementAmount.gt(order.quote.cost) || procurementAmount.gt(budget)
             }
-            await db.order.updateMany({ where, data })
+            const updated = await db.order.updateMany({ where, data })
+            if (updated.count && procurementAmount === null && data.procurementNeedsReview) logger.warn(`Order ${order.id} has delivery but no confirmed procurement amount`)
         } catch {
             // Retry lookup only. A process crash or network error can leave a real purchase behind.
         }

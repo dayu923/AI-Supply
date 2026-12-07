@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { request } from '../lib/api'
 import { Card } from '@dayu/ui'
 import { Button, Input, InputNumber, Modal, Select, Switch, Tag } from 'antd'
 
@@ -10,6 +11,7 @@ type Product = {
     price: string
     upstreamCost: string | null
     published: boolean
+    revision: number
     categoryId: number
     categoryName: string
     stock: number | null
@@ -21,34 +23,25 @@ type Order = {
     requestNo: string
     tradeNo: string | null
     procurementAmount: string | null
+    procurementDispatchedAt: string | null
+    procurementNeedsReview: boolean
+    reviewReason: string | null
     createdAt: string
-    quote: { name: string; cost: string; total: string; currency: string }
+    quote: { name: string; cost: string; total: string; currency: string; quantity: number; agentId: string | null; agentPricing: boolean }
+    refunds: { reference: string; amount: string; quantity: number }[]
     payment: { id: string; reference: string | null } | null
 }
 type Audit = { id: string; operator: string; action: string; details: { id?: number; price?: string; published?: boolean; count?: number }; createdAt: string }
 
-async function request<T>(key: string, path: string, method = 'GET', body?: object): Promise<T> {
-    const response = await fetch('/api/v1/admin/' + path, {
-        method,
-        headers: { 'X-Admin-Key': key, ...(body && { 'Content-Type': 'application/json' }) },
-        body: body && JSON.stringify(body)
-    })
-    if (!response.ok) {
-        const error = await response.json().catch(() => null)
-        throw new Error(typeof error?.message === 'string' ? error.message : String(response.status))
-    }
-    return response.json() as Promise<T>
-}
-
-function productCost(key: string, product: Product) {
+function productCost(product: Product) {
     return {
         queryKey: ['product-cost', product.id, product.upstreamCode],
-        queryFn: () => request<LiveCost>(key, 'products/' + product.id + '/cost')
+        queryFn: () => request<LiveCost>('/admin/products/' + product.id + '/cost')
     }
 }
 
-function ProductRow({ product, accessKey, chinese, edit }: { product: Product; accessKey: string; chinese: boolean; edit: () => void }) {
-    const live = useQuery({ ...productCost(accessKey, product), enabled: false })
+function ProductRow({ product, chinese, edit }: { product: Product; chinese: boolean; edit: () => void }) {
+    const live = useQuery({ ...productCost(product), enabled: false })
     const tr = (zh: string, en: string) => (chinese ? zh : en)
     return (
         <tr>
@@ -58,8 +51,8 @@ function ProductRow({ product, accessKey, chinese, edit }: { product: Product; a
                     {product.categoryName} · {product.upstreamCode}
                 </small>
             </th>
-            <td className="admin-amount">{live.data?.cost ?? product.upstreamCost ?? '—'}</td>
-            <td className="admin-amount">{product.price}</td>
+            <td className="admin-amount money">{live.data?.cost ?? product.upstreamCost ?? '—'}</td>
+            <td className="admin-amount money">{product.price}</td>
             <td className="admin-amount">{(live.data ? live.data.stock : product.stock) ?? '—'}</td>
             <td>
                 <Tag color={product.published ? 'success' : undefined}>{product.published ? tr('已上架', 'Published') : tr('已下架', 'Unpublished')}</Tag>
@@ -79,16 +72,16 @@ function ProductRow({ product, accessKey, chinese, edit }: { product: Product; a
     )
 }
 
-function ProductEditor({ product, accessKey, chinese, close }: { product: Product; accessKey: string; chinese: boolean; close: () => void }) {
+function ProductEditor({ product, chinese, close }: { product: Product; chinese: boolean; close: () => void }) {
     const client = useQueryClient()
     const [price, setPrice] = useState<string | null>(product.price)
     const [published, setPublished] = useState(product.published)
-    const live = useQuery({ ...productCost(accessKey, product), staleTime: 0, refetchOnMount: 'always', retry: false })
+    const live = useQuery({ ...productCost(product), staleTime: 0, refetchOnMount: 'always', retry: false })
     const tr = (zh: string, en: string) => (chinese ? zh : en)
     const priceValid = price !== null && /^\d{1,12}(\.\d{1,2})?$/.test(price) && Number(price) > 0
     const belowCost = live.data != null && price !== null && Number(price) < Number(live.data.minimumPrice)
     const save = useMutation({
-        mutationFn: (value: string) => request(accessKey, 'products/' + product.id, 'PATCH', { price: value, published }),
+        mutationFn: (body: { published: boolean; price?: string; revision?: number }) => request('/admin/products/' + product.id, body),
         onSuccess: async () => {
             await Promise.all([client.invalidateQueries({ queryKey: ['products'] }), client.invalidateQueries({ queryKey: ['audit'] })])
             close()
@@ -97,16 +90,16 @@ function ProductEditor({ product, accessKey, chinese, close }: { product: Produc
             if (error.message === 'Retail price is below the current upstream cost') void live.refetch()
         }
     })
-    const canSave = priceValid && !belowCost && live.isSuccess && !live.isFetching && !save.isPending
+    const canSave = !save.isPending && (!published || (priceValid && !belowCost && live.isSuccess && !live.isFetching))
     return (
         <Modal
             open
             centered
             title={tr('编辑商品', 'Edit product')}
-            okText={tr('保存', 'Save')}
+            okText={published ? tr('保存', 'Save') : tr('确认下架', 'Confirm unpublish')}
             cancelText={tr('取消', 'Cancel')}
             onOk={() => {
-                if (canSave && price !== null) save.mutate(price)
+                if (canSave) save.mutate(published && price !== null ? { published, price, revision: product.revision } : { published: false })
             }}
             onCancel={() => {
                 if (!save.isPending) close()
@@ -123,7 +116,7 @@ function ProductEditor({ product, accessKey, chinese, close }: { product: Produc
                         {live.isFetching
                             ? tr('正在查询实时成本和库存…', 'Checking cost and stock…')
                             : live.data
-                              ? tr('实时成本', 'Live cost') + ' ' + live.data.cost + ' · ' + tr('库存', 'Stock') + ' ' + (live.data.stock ?? '—')
+                              ? <>{tr('实时成本', 'Live cost')} <span className="money">{live.data.cost}</span> · {tr('库存', 'Stock')} {live.data.stock ?? '—'}</>
                               : tr('实时成本暂不可用', 'Live cost unavailable')}
                     </span>
                     <Button size="small" loading={live.isFetching} onClick={() => void live.refetch()}>
@@ -133,16 +126,18 @@ function ProductEditor({ product, accessKey, chinese, close }: { product: Produc
                 <label htmlFor="admin-product-price">{tr('零售价', 'Retail price')}</label>
                 <InputNumber
                     id="admin-product-price"
+                    className="money-input"
                     stringMode
                     controls={false}
                     value={price}
                     onChange={setPrice}
+                    disabled={!published}
                     status={belowCost ? 'error' : undefined}
                     style={{ width: '100%' }}
                 />
-                {belowCost && (
+                {published && belowCost && (
                     <span role="alert" className="admin-editor-error">
-                        {tr('零售价低于最新采购成本，最低零售价为', 'Retail price is below cost. Minimum price:')} {live.data?.minimumPrice}
+                        {tr('零售价低于最新采购成本，最低零售价为', 'Retail price is below cost. Minimum price:')} <span className="money">{live.data?.minimumPrice}</span>
                     </span>
                 )}
                 <div className="admin-row-actions">
@@ -155,7 +150,7 @@ function ProductEditor({ product, accessKey, chinese, close }: { product: Produc
                         unCheckedChildren={tr('下架', 'Off')}
                     />
                 </div>
-                {live.isError && (
+                {published && live.isError && (
                     <span role="alert" className="admin-editor-error">
                         {tr('获取成本失败，请刷新后再保存。', 'Refresh the cost before saving.')}
                     </span>
@@ -172,21 +167,61 @@ function ProductEditor({ product, accessKey, chinese, close }: { product: Produc
     )
 }
 
-export function Operations({
-    page,
-    chinese,
-    accessKey: key,
-    setAccessKey: setKey
-}: {
-    page: 'products' | 'orders' | 'settings'
-    chinese: boolean
-    accessKey: string
-    setAccessKey: (key: string) => void
-}) {
+function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean; close: () => void }) {
+    const tr = (zh: string, en: string) => chinese ? zh : en
+    const client = useQueryClient()
+    const [action, setAction] = useState('')
+    const refundQuantity = order.refunds.reduce((total, entry) => total + entry.quantity, 0)
+    const unresolved = order.status === 'REVIEW'
+    const remaining = order.quote.quantity - refundQuantity
+    const options = [
+        ...(unresolved && !refundQuantity && ['PRODUCT_CHANGED', 'COST_LIMIT'].includes(order.reviewReason ?? '')
+            ? [{ value: 'RETRY', label: tr('重新检查并采购', 'Recheck and retry purchase') }] : []),
+        ...(unresolved && !refundQuantity && (order.procurementDispatchedAt || order.reviewReason === 'LEGACY_REVIEW')
+            ? [{ value: 'RECONCILE', label: tr('恢复按原请求号查单', 'Resume lookup with original reference') }] : []),
+        ...(unresolved && !remaining ? [{ value: 'CLOSE_REFUNDED', label: tr('确认上游已核对，结案为已退款', 'Confirm reconciliation and close as refunded') }] : []),
+        ...(unresolved && remaining > 0 ? [{ value: 'CONFIRM_DELIVERY', label: tr(`登记剩余 ${remaining} 件的交付`, `Record delivery of the remaining ${remaining} units`) }] : []),
+        ...(order.procurementNeedsReview && ['REVIEW', 'DELIVERED', 'REFUNDED'].includes(order.status)
+            ? [{ value: 'CONFIRM_COST', label: tr('核对并确认采购实扣', 'Confirm reconciled supplier debit') }] : [])
+    ]
+    const save = useMutation({
+        mutationFn: (body: object) => request('/admin/settlements/orders/' + order.id + '/review', body),
+        onSuccess: async () => { await client.invalidateQueries({ queryKey: ['orders'] }); close() }
+    })
+    return <Modal open title={tr('处理订单异常', 'Resolve order exception')} footer={null} onCancel={() => { if (!save.isPending) close() }}>
+        <p>{order.id}</p>
+        <form className="service-form" onSubmit={event => {
+            event.preventDefault()
+            if (action && !save.isPending) save.mutate({ ...Object.fromEntries(new FormData(event.currentTarget)), action,
+                quantity: action === 'CONFIRM_DELIVERY' ? remaining : undefined })
+        }}>
+            <label>{tr('处理方式', 'Resolution')}
+                <select required value={action} onChange={event => setAction(event.target.value)}>
+                    <option value="">{tr('请选择', 'Select an action')}</option>
+                    {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+            </label>
+            {action === 'CONFIRM_COST' && <label>{tr('已核对的实际扣款金额', 'Reconciled debit amount')}
+                <input name="amount" required inputMode="decimal" defaultValue={order.procurementAmount ?? ''} />
+            </label>}
+            {action === 'CONFIRM_DELIVERY' && <label>{tr('交付给客户的内容', 'Content delivered to the customer')}
+                <textarea name="delivery" required maxLength={10000} />
+            </label>}
+            <label>{tr('核对依据或处理原因', 'Reconciliation evidence or reason')}
+                <textarea name="note" required maxLength={500} />
+            </label>
+            {save.isError && <p role="alert">{tr('处理失败，请核对当前订单。', 'Update failed. Check the current order.')}</p>}
+            <Button htmlType="submit" type="primary" disabled={!action} loading={save.isPending}>{tr('提交处理', 'Submit resolution')}</Button>
+        </form>
+    </Modal>
+}
+
+export function Operations({ page, chinese }: { page: 'products' | 'orders' | 'settings'; chinese: boolean }) {
     const [filters, setFilters] = useState({ reference: '', status: '' })
     const [showAudit, setShowAudit] = useState(false)
     const [category, setCategory] = useState<number>()
     const [editing, setEditing] = useState<Product>()
+    const [reviewing, setReviewing] = useState<Order>()
     const [orderStatus, setOrderStatus] = useState('')
     const client = useQueryClient()
     const tr = (zh: string, en: string) => (chinese ? zh : en)
@@ -194,66 +229,47 @@ export function Operations({
         AWAITING_PAYMENT: tr('待付款', 'Awaiting payment'),
         PAID: tr('已付款', 'Paid'),
         RECONCILING: tr('采购核对中', 'Reconciling'),
+        REFUNDED: tr('已退款', 'Refunded'),
         DELIVERED: tr('已交付', 'Delivered'),
         REVIEW: tr('待人工处理', 'Under review')
     }
-    const catalog = useQuery({ queryKey: ['products'], enabled: !!key && page === 'products', queryFn: () => request<Product[]>(key, 'products') })
+    const reasons: Record<string, string> = {
+        PRODUCT_CHANGED: tr('商品或货源已变更', 'Product or supplier changed'),
+        COST_LIMIT: tr('采购报价超过允许成本', 'Supplier quote exceeds approved cost'),
+        TRADE_MISMATCH: tr('上游订单号不一致', 'Supplier references do not match'),
+        UPSTREAM_REFUND: tr('上游退款或关闭交付', 'Supplier refunded or cancelled delivery'),
+        LATE_PAYMENT: tr('付款已超过截止时间', 'Payment arrived after the deadline'),
+        PARTIAL_REFUND: tr('已部分退款，剩余待履约', 'Partially refunded, fulfillment pending'),
+        PARTIAL_REFUND_AFTER_DISPATCH: tr('采购已发起，部分退款待核对', 'Purchase started, partial refund to reconcile'),
+        REFUND_AFTER_DISPATCH: tr('已整单退款，采购结果待核对', 'Fully refunded, purchase to reconcile'),
+        LEGACY_REVIEW: tr('历史人工核对订单', 'Legacy order under review')
+    }
+    const catalog = useQuery({ queryKey: ['products'], enabled: page === 'products', queryFn: () => request<Product[]>('/admin/products') })
     const orders = useQuery({
         queryKey: ['orders', filters],
-        enabled: !!key && page === 'orders',
-        queryFn: () => request<Order[]>(key, 'orders?' + new URLSearchParams(filters))
+        enabled: page === 'orders',
+        queryFn: () => request<Order[]>('/admin/orders?' + new URLSearchParams(filters))
     })
     const balance = useQuery({
         queryKey: ['balance'],
-        enabled: !!key && page === 'settings',
-        queryFn: () => request<{ shopName: string; balance: string }>(key, 'upstream/balance')
+        enabled: page === 'settings',
+        queryFn: () => request<{ shopName: string; balance: string }>('/admin/upstream/balance')
     })
-    const audit = useQuery({ queryKey: ['audit'], enabled: !!key && page === 'products' && showAudit, queryFn: () => request<Audit[]>(key, 'audit') })
+    const audit = useQuery({ queryKey: ['audit'], enabled: page === 'products' && showAudit, queryFn: () => request<Audit[]>('/admin/audit') })
     const action = useMutation({
-        mutationFn: ({ path, method, body }: { path: string; method: string; body?: object }) => request(key, path, method, body),
+        mutationFn: () => request('/admin/catalog/sync', {}),
         onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: ['products'] }), client.invalidateQueries({ queryKey: ['audit'] })])
     })
     const result = { products: catalog, orders, settings: balance }[page]
-    function unlock(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault()
-        const value = String(new FormData(event.currentTarget).get('key')).trim()
-        if (!value) return
-        client.clear()
-        setKey(value)
-    }
     const categories = [...new Map(catalog.data?.map((product) => [product.categoryId, product.categoryName])).entries()]
     const products = catalog.data?.filter((product) => category === undefined || product.categoryId === category)
-
-    if (!key)
-        return (
-            <Card className="operations">
-                <form onSubmit={unlock}>
-                    <label>
-                        {tr('后台访问密钥', 'Admin access key')} <Input.Password name="key" autoComplete="off" required />
-                    </label>
-                    <Button type="primary" htmlType="submit">
-                        {tr('连接后台', 'Connect')}
-                    </Button>
-                </form>
-            </Card>
-        )
 
     return (
         <Card className="operations">
             <div className="operations-toolbar">
-                <Button
-                    onClick={() => {
-                        setKey('')
-                        setEditing(undefined)
-                        client.clear()
-                        action.reset()
-                    }}
-                >
-                    {tr('锁定后台', 'Lock')}
-                </Button>
                 <Button onClick={() => void result.refetch()}>{tr('刷新', 'Refresh')}</Button>
                 {page === 'products' && (
-                    <Button type="primary" disabled={action.isPending} onClick={() => action.mutate({ path: 'catalog/sync', method: 'POST' })}>
+                    <Button type="primary" disabled={action.isPending} onClick={() => action.mutate()}>
                         {tr('同步上游商品', 'Sync upstream catalog')}
                     </Button>
                 )}
@@ -293,6 +309,7 @@ export function Operations({
                             onChange={setOrderStatus}
                             options={[
                                 { value: '', label: tr('全部状态', 'All statuses') },
+                                { value: 'EXCEPTIONS', label: tr('全部待核对异常', 'All outstanding exceptions') },
                                 ...Object.entries(states).map(([value, label]) => ({ value, label }))
                             ]}
                         />
@@ -327,13 +344,10 @@ export function Operations({
                             <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString(chinese ? 'zh-CN' : 'en')}</time> · {entry.operator} ·{' '}
                             {entry.action === 'catalog.sync'
                                 ? tr('同步商品', 'Synced products') + ' ' + entry.details.count
-                                : tr('更新商品', 'Updated product') +
-                                  ' #' +
-                                  entry.details.id +
-                                  ' · ' +
-                                  entry.details.price +
-                                  ' · ' +
-                                  (entry.details.published ? tr('上架', 'Published') : tr('下架', 'Unpublished'))}
+                                : <>
+                                      {tr('更新商品', 'Updated product')} #{entry.details.id} · <span className="money">{entry.details.price}</span> ·{' '}
+                                      {entry.details.published ? tr('上架', 'Published') : tr('下架', 'Unpublished')}
+                                  </>}
                         </p>
                     ))}
                 </section>
@@ -353,20 +367,21 @@ export function Operations({
                         </thead>
                         <tbody>
                             {products?.map((product) => (
-                                <ProductRow key={product.id} product={product} accessKey={key} chinese={chinese} edit={() => setEditing(product)} />
+                                <ProductRow key={product.id} product={product} chinese={chinese} edit={() => setEditing(product)} />
                             ))}
                         </tbody>
                     </table>
                 </div>
             )}
             {page === 'products' && editing && (
-                <ProductEditor key={editing.id} product={editing} accessKey={key} chinese={chinese} close={() => setEditing(undefined)} />
+                <ProductEditor key={editing.id} product={editing} chinese={chinese} close={() => setEditing(undefined)} />
             )}
             {page === 'products' && category !== undefined && products?.length === 0 && <p>{tr('该分类暂无商品。', 'No products in this category.')}</p>}
             {page === 'products' && category === undefined && catalog.data?.length === 0 && (
                 <p>{tr('没有商品，请先同步上游。', 'Sync the upstream catalog to import products.')}</p>
             )}
             {page === 'orders' && orders.data?.length === 0 && <p>{tr('没有匹配的订单。', 'No matching orders.')}</p>}
+            {page === 'orders' && reviewing && <OrderReview key={reviewing.id} order={reviewing} chinese={chinese} close={() => setReviewing(undefined)} />}
             {page === 'orders' && Boolean(orders.data?.length) && (
                 <div className="admin-table-scroll" role="region" aria-label={tr('订单表格', 'Order table')} tabIndex={0}>
                     <table className="admin-table">
@@ -386,20 +401,23 @@ export function Operations({
                                     <th scope="row">
                                         <strong>{order.quote.name}</strong>
                                         <small>{order.id}</small>
+                                        {order.quote.agentId && <small>{tr('客户归属代理', 'Customer agent')} {order.quote.agentId} · {order.quote.agentPricing ? tr('代理渠道', 'Agent price channel') : tr('主站渠道', 'Main store price channel')}</small>}
                                     </th>
                                     <td>
                                         <Tag color={order.status === 'DELIVERED' ? 'success' : order.status === 'REVIEW' ? 'warning' : 'processing'}>
                                             {states[order.status] ?? order.status}
                                         </Tag>
+                                        {order.reviewReason && <small>{reasons[order.reviewReason] ?? order.reviewReason}</small>}
                                     </td>
                                     <td>
                                         <time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleString(chinese ? 'zh-CN' : 'en')}</time>
                                     </td>
-                                    <td className="admin-amount">
+                                    <td className="admin-amount money">
                                         {order.quote.currency} {order.quote.total}
                                     </td>
                                     <td className="admin-amount">
-                                        {order.quote.cost} / {order.procurementAmount ?? '—'}
+                                        <span className="money">{order.quote.cost}</span> / <span className="money">{order.procurementAmount ?? '—'}</span>
+                                        {order.procurementNeedsReview && <small>{order.procurementAmount ? tr('采购实扣超额', 'Supplier debit over budget') : tr('采购实扣待核对', 'Supplier debit unconfirmed')}</small>}
                                     </td>
                                     <td>
                                         <details>
@@ -413,8 +431,14 @@ export function Operations({
                                                 <dd>{order.requestNo}</dd>
                                                 <dt>{tr('上游单号', 'Upstream trade')}</dt>
                                                 <dd>{order.tradeNo ?? '—'}</dd>
+                                                {order.refunds.map(refund => <Fragment key={refund.reference}>
+                                                    <dt>{tr('退款流水', 'Refund reference')} · {refund.reference}</dt>
+                                                    <dd>{order.quote.currency} {refund.amount} · {refund.quantity} {tr('件', 'units')}</dd>
+                                                </Fragment>)}
                                             </dl>
                                         </details>
+                                        {(order.status === 'REVIEW' || (order.procurementNeedsReview && ['DELIVERED', 'REFUNDED'].includes(order.status))) &&
+                                            <Button size="small" onClick={() => setReviewing(order)}>{tr('处理异常', 'Resolve exception')}</Button>}
                                     </td>
                                 </tr>
                             ))}
@@ -424,7 +448,7 @@ export function Operations({
             )}
             {page === 'settings' && balance.data && (
                 <p>
-                    {balance.data.shopName} · {tr('上游余额', 'Upstream balance')} {balance.data.balance}
+                    {balance.data.shopName} · {tr('上游余额', 'Upstream balance')} <strong className="money">{balance.data.balance}</strong>
                 </p>
             )}
         </Card>

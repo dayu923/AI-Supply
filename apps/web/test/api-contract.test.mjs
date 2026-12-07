@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { getCategories, getProducts } from '../src/lib/catalog.ts'
 import { request } from '../src/lib/api.ts'
-import { checkoutReturn, signInLink } from '../src/lib/checkout.ts'
+import { checkoutReturn, purchaseAcknowledgement, signInLink } from '../src/lib/checkout.ts'
 
 test('storefront uses its own same-origin catalog and JSON checkout endpoints', async (t) => {
     const calls = []
@@ -12,16 +12,17 @@ test('storefront uses its own same-origin catalog and JSON checkout endpoints', 
     })
     assert.deepEqual(await getCategories(), [])
     assert.deepEqual(await getProducts(56), [])
-    await request('/orders', { quoteId: 'quote' }, 'checkout-key')
+    assert.deepEqual(await getProducts('recommended', 'invite'), [])
+    await request('/orders', { quoteId: 'quote', acknowledgement: purchaseAcknowledgement }, 'checkout-key')
     assert.deepEqual(
         calls.map(([path]) => path),
-        ['/api/v1/catalog/categories', '/api/v1/catalog/products?categoryId=56', '/api/v1/orders']
+        ['/api/v1/catalog/categories', '/api/v1/catalog/products?categoryId=56', '/api/v1/catalog/products?recommended=1&ref=invite', '/api/v1/orders']
     )
-    assert.deepEqual(calls[2][1], {
+    assert.deepEqual(calls[3][1], {
         credentials: 'same-origin',
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'checkout-key' },
-        body: '{"quoteId":"quote"}'
+        body: '{"quoteId":"quote","acknowledgement":"我已经查看并且阅读商品详情和注意事项"}'
     })
 })
 
@@ -38,5 +39,8 @@ test('checkout sign-in preserves a local product and quantity, and rejects exter
     for (const target of ['//evil.example', 'https://evil.example', '/product/12/34/../../..', '/\\evil.example']) {
         assert.equal(checkoutReturn(target), '/account')
     }
-    assert.equal(checkoutReturn('/orders?id=6127394d-5f1d-49d8-bd92-d44ae18acdcc'), '/orders?id=6127394d-5f1d-49d8-bd92-d44ae18acdcc')
+    const orderPath = '/orders/6127394d-5f1d-49d8-bd92-d44ae18acdcc'
+    assert.equal(checkoutReturn(orderPath), orderPath)
+    assert.equal(checkoutReturn('/orders?id=6127394d-5f1d-49d8-bd92-d44ae18acdcc'), orderPath)
+    assert.equal(checkoutReturn('/admin/announcement'), '/admin/announcement')
 })

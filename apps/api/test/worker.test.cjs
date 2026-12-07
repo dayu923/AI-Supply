@@ -20,7 +20,7 @@ test('ambiguous purchase is looked up with the original number and never resent'
         nextCheck: new Date(0),
         requestNo,
         tradeNo: null,
-        quote: { code: 'DEMO', quantity: 1, cost: new Prisma.Decimal('2.00'), product: { published: true, upstreamCode: 'DEMO' } }
+        quote: { code: 'DEMO', quantity: 1, cost: new Prisma.Decimal('2.00'), total: new Prisma.Decimal('3.00'), product: { published: true, upstreamCode: 'DEMO' } }
     }
     const realDb = store.db
     t.after(() => {
@@ -64,6 +64,7 @@ test('ambiguous purchase is looked up with the original number and never resent'
     await runWorker()
     assert.deepEqual(calls, ['valuation', 'valuation', 'trade', 'queryByRequest', 'queryByRequest'])
     assert.equal(row.status, 'DELIVERED')
+    assert.equal(row.procurementNeedsReview, true)
     assert.equal(row.tradeNo, 'upstream-1')
     assert.notEqual(row.delivery, 'sample-delivery')
     assert.equal(store.decryptDelivery(row.delivery), 'sample-delivery')

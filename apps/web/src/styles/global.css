@@ -83,20 +83,8 @@ footer {
     justify-self: start;
     white-space: nowrap;
 }
-.site-header .brand-mark {
-    width: 38px;
+.site-header .brand-logo {
     height: 38px;
-    border-radius: 13px;
-    background: var(--lg-brand-gradient);
-    box-shadow: 0 6px 14px #536def26;
-}
-.site-header .brand-link > span > span:last-child {
-    font-size: 19px;
-    letter-spacing: -0.06em;
-    background: var(--lg-brand-gradient);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
 }
 .top-nav {
     display: flex;
@@ -167,6 +155,92 @@ footer {
 .header-text-link:hover,
 .header-text-link.active {
     color: var(--color-primary);
+}
+.header-account {
+    position: relative;
+    flex-shrink: 0;
+}
+.header-avatar {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid #fff;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #e3efff, #ebe4ff);
+    color: #285a9a;
+    box-shadow: 0 4px 12px -6px #224c8c66;
+}
+.header-avatar:hover,
+.header-avatar[aria-expanded='true'] {
+    border-color: #c2d9f8;
+    color: #0b63be;
+}
+.header-avatar svg {
+    width: 20px;
+    height: 20px;
+}
+.header-account-popover {
+    position: absolute;
+    z-index: 3;
+    top: 100%;
+    right: 0;
+    width: min(236px, calc(100vw - 48px));
+    padding-top: 10px;
+}
+.header-account-panel {
+    padding: 7px;
+    border: 1px solid var(--lg-rim);
+    border-radius: 18px;
+    background: #fafbff;
+    box-shadow: var(--lg-shadow-float);
+}
+.header-account-email {
+    overflow: hidden;
+    margin: 0 0 4px;
+    padding: 8px 10px;
+    color: var(--color-muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+}
+.header-account-panel nav {
+    display: grid;
+    gap: 2px;
+}
+.header-account-panel :is(a, button) {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 41px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    color: var(--color-ink);
+    font-size: 13px;
+    font-weight: 650;
+    text-align: start;
+}
+.header-account-panel :is(a:hover, a[aria-current='page'], button:hover:not(:disabled)) {
+    background: #eaf2ff;
+    color: #125ca9;
+}
+.header-account-panel svg {
+    width: 16px;
+    height: 16px;
+}
+.header-account-panel .header-account-logout {
+    margin-top: 5px;
+    color: #a2222a;
+}
+.header-account-panel .header-account-logout:hover:not(:disabled) {
+    background: #fff0f1;
+    color: #a2222a;
+}
+.header-account-error {
+    margin: 3px 10px 7px;
+    color: #a2222a;
+    font-size: 12px;
+    white-space: normal;
 }
 .header-icon-link {
     display: inline-grid;
@@ -361,84 +435,27 @@ footer {
 }
 .art-card {
     position: absolute;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
+    object-fit: cover;
     border: 1px solid var(--lg-rim);
     border-radius: 24px;
-    box-shadow:
-        var(--lg-shadow-float),
-        inset 0 1px 2px #fff;
-    overflow: hidden;
-}
-.art-card::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    border-radius: inherit;
-    background: linear-gradient(125deg, #fff9 0%, transparent 45%, #fff5 100%);
+    box-shadow: var(--lg-shadow-float);
 }
 .art-card-back {
     top: 4%;
     right: 5%;
     width: 58%;
     height: 72%;
-    padding: 30px;
     transform: rotate(10deg);
-    background: linear-gradient(145deg, #f5efff, #cbc2fa 64%, #ece5ff);
-    color: #433b87;
-}
-.art-card-back > span,
-.art-card-front > span {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 0.11em;
-}
-.art-card-back b {
-    align-self: center;
-    font-size: clamp(35px, 3vw, 54px);
-    line-height: 0.95;
-    letter-spacing: -0.06em;
-    text-align: center;
-}
-.art-card-back .art-symbol {
-    align-self: flex-end;
-    width: 50px;
-    height: 50px;
-    stroke-width: 1.5;
+    object-position: right top;
+    background: #e1d7fb;
 }
 .art-card-front {
     left: 6%;
     bottom: 4%;
     width: 70%;
     height: 77%;
-    padding: 31px;
     transform: rotate(-6deg);
-    background: linear-gradient(145deg, #ecf6ff, #cfe5ff 69%, #edf6ff);
-    color: #0e438c;
-}
-.art-card-front b {
-    align-self: center;
-    font-size: clamp(95px, 10vw, 170px);
-    line-height: 0.9;
-    font-weight: 850;
-    letter-spacing: -0.12em;
-    text-shadow: 4px 7px 13px #325da947;
-}
-.art-card-front b svg {
-    width: 0.45em;
-    height: 0.45em;
-    margin-left: 0.12em;
-    color: #7c73f0;
-    vertical-align: top;
-    stroke-width: 1.5;
-}
-.art-card-front small {
-    align-self: flex-end;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.1em;
+    background: #d8e9fc;
 }
 .art-orbit {
     position: absolute;
@@ -466,13 +483,18 @@ footer {
     padding: 55px 4px 65px;
     scroll-margin-top: 118px;
 }
+.recommendations .section-heading { margin-bottom: 18px; }
+@media (min-width: 541px) {
+    .recommendations .product-motion:first-child { grid-column: auto; }
+    .recommendations .product-motion:first-child .product-cover { aspect-ratio: 1.32; }
+}
 .section-heading {
     display: flex;
     justify-content: space-between;
     align-items: end;
     gap: 25px;
 }
-.section-heading h2 {
+.section-heading :is(h1, h2) {
     margin: 8px 0;
     font-size: clamp(31px, 3.1vw, 47px);
     line-height: 1.2;
@@ -679,6 +701,7 @@ footer {
 }
 .product-bottom {
     display: flex;
+    flex-wrap: wrap;
     align-items: end;
     justify-content: space-between;
     gap: 12px;
@@ -692,15 +715,10 @@ footer {
     color: var(--color-muted);
     font-size: 11px;
 }
-.price {
-    color: var(--color-ink);
-    font-size: 26px;
-    font-weight: 850;
-    letter-spacing: -0.04em;
-}
-.price small {
-    margin-right: 2px;
-    font-size: 15px;
+.price.money {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
 }
 .product-action {
     display: inline-flex;
@@ -932,11 +950,21 @@ footer {
     }
 }
 @media (max-width: 540px) {
-    .site-header .brand-link > span > span:last-child {
-        font-size: 16px;
+    .site-header {
+        gap: 8px;
+        padding-inline: 12px;
     }
-    .site-header .brand-mark {
-        width: 33px;
+    .header-account {
+        position: static;
+    }
+    .header-account-popover {
+        right: 8px;
+    }
+    .header-avatar {
+        width: 36px;
+        height: 36px;
+    }
+    .site-header .brand-logo {
         height: 33px;
     }
     .header-text-link {
@@ -984,21 +1012,6 @@ footer {
     }
     .store-intro-art {
         min-height: 280px;
-    }
-    .art-card-back,
-    .art-card-front {
-        padding: 18px;
-    }
-    .art-card-front b {
-        font-size: 91px;
-    }
-    .art-card-back b {
-        font-size: 32px;
-    }
-    .art-card-front small,
-    .art-card-front > span,
-    .art-card-back > span {
-        font-size: 8px;
     }
     .section-heading {
         align-items: stretch;
@@ -1109,7 +1122,7 @@ footer {
     font-size: 16px;
     line-height: 1.7;
 }
-.section-heading h2 {
+.section-heading :is(h1, h2) {
     font-size: var(--text-section-title);
 }
 .store-kicker,

@@ -1,0 +1,143 @@
+.orders-page {
+    display: grid;
+    gap: 20px;
+    align-content: start;
+}
+.orders-page h1 {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: var(--text-page-title);
+    font-weight: 750;
+    line-height: 1.2;
+}
+.orders-page > :is(.back-link, .secondary-button) { justify-self: start; }
+.orders-list, .order-panel { min-width: 0; }
+.orders-list { overflow: hidden; }
+.orders-list table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: start;
+    color: var(--color-ink);
+}
+.orders-list :is(th, td) {
+    padding: 16px clamp(12px, 2vw, 24px);
+    text-align: start;
+}
+.orders-list thead {
+    background: var(--color-primary-soft);
+    color: var(--color-muted);
+    font-size: var(--text-label);
+}
+.orders-list td:first-child { width: 44%; }
+.orders-list tbody tr + tr { border-top: 1px solid var(--color-line); }
+.orders-list tbody td { font-size: var(--text-body); }
+.orders-list :is(th:last-child, .order-actions) { text-align: end; }
+.order-product {
+    display: block;
+    color: var(--color-ink);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.order-product:hover { color: var(--color-primary-dark); }
+.orders-list td:first-child small {
+    display: block;
+    margin-top: 4px;
+    color: var(--color-muted);
+    font-size: var(--text-caption);
+    overflow-wrap: anywhere;
+}
+.order-actions :is(.button-primary, .secondary-button) {
+    min-height: var(--control-height);
+    padding: 7px 12px;
+    justify-content: center;
+    font-size: var(--text-label);
+    white-space: nowrap;
+}
+.order-status {
+    display: inline-flex;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--color-primary-soft);
+    color: var(--color-primary-dark);
+    font-size: var(--text-label);
+    white-space: nowrap;
+}
+.order-status[data-state='EXPIRED'] { background: var(--color-page); color: var(--color-muted); }
+
+.order-details-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .85fr);
+    gap: 18px;
+}
+.order-panel {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 14px;
+    padding: clamp(20px, 3vw, 30px);
+}
+.order-panel header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    width: 100%;
+}
+.order-panel h2 { font-size: var(--text-card-title); font-weight: 750; }
+.order-panel h3 { font-weight: 700; overflow-wrap: anywhere; }
+.order-panel dl { display: grid; gap: 10px; width: 100%; font-size: var(--text-body); }
+.order-panel dl div {
+    display: grid;
+    grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
+    gap: 12px;
+    border-top: 1px solid var(--color-line);
+    padding-top: 10px;
+}
+.order-panel dt, .order-payment-area p { color: var(--color-muted); }
+.order-panel dd, .order-payment-area p { overflow-wrap: anywhere; }
+.order-delivery { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.order-payment > .money { font-size: var(--text-page-title); line-height: 1.2; overflow-wrap: anywhere; }
+.order-payment-area {
+    width: 100%;
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 18px;
+    border: 1px solid var(--color-line);
+    border-radius: 16px;
+    background: var(--color-page);
+    text-align: center;
+    font-size: var(--text-body);
+}
+.order-payment-area > svg { color: var(--color-primary); }
+.order-panel [role=alert] { color: #ad2638; }
+
+@media (max-width: 760px) {
+    .order-details-grid { grid-template-columns: minmax(0, 1fr); }
+    .orders-list :is(table, tbody) { display: block; }
+    .orders-list thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    .orders-list tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1.15fr);
+        gap: 10px;
+        padding: 16px;
+        align-items: start;
+    }
+    .orders-list tbody td { padding: 0; overflow-wrap: anywhere; }
+    .orders-list td:first-child, .orders-list td.order-actions { grid-column: 1 / -1; width: auto; }
+    .orders-list [data-label]::before {
+        content: attr(data-label);
+        display: block;
+        color: var(--color-muted);
+        font-size: var(--text-caption);
+        margin-bottom: 3px;
+    }
+    .order-status { white-space: normal; }
+}

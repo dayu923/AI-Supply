@@ -6,6 +6,7 @@ import { AppRouter } from './app/router'
 import { initializeLocale } from './i18n'
 import './styles/global.css'
 import './styles/service.css'
+import './styles/amounts.css'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: 1 } } })
 
