@@ -1,7 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, Post, Query, ServiceUnavailableException, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { OrderSnapshot, Prisma, User, WithdrawalStatus } from '../generated/prisma'
 import { amount, conflict, db, decryptDelivery, encryptDelivery, input, requireRole, session, token, unique } from './store'
+import { alipay, alipayTime } from './alipay'
 
 type Tx = Prisma.TransactionClient
 const zero = new Prisma.Decimal(0)
@@ -225,17 +226,33 @@ export class Finance {
         const quantity = body.quantity
         if (!reference || typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 1) throw new BadRequestException()
         const confirmedAmount = amount(body.amount, 2, 16)
+        const prior = await db.orderRefund.findUnique({ where: { reference } })
+        if (prior) return prior.orderId === orderId && prior.quantity === quantity && prior.amount.eq(confirmedAmount) ? { ok: true } : conflict()
+        const payment = await db.payment.findUnique({ where: { orderId } })
+        if (payment && payment.provider !== 'SANDBOX') {
+            if (!alipay || payment.provider !== alipay.provider || payment.merchantAppId !== alipay.merchantAppId ||
+                payment.merchantSellerId !== alipay.merchantSellerId || !payment.reference || !payment.reportedAmount) conflict()
+            const result = await alipay.sdk.exec('alipay.trade.fastpay.refund.query', {
+                timestamp: alipayTime(new Date()), bizContent: { out_trade_no: payment.id, out_request_no: reference }
+            }, { validateSign: true }).catch(() => { throw new ServiceUnavailableException('Alipay refund verification is unavailable') })
+            if (result.code !== '10000' || result.refund_status !== 'REFUND_SUCCESS' || result.trade_no !== payment.reference ||
+                result.out_trade_no !== payment.id || result.out_request_no !== reference ||
+                !amount(result.refund_amount, 2, 16).eq(confirmedAmount)) conflict()
+        }
         return db.$transaction(async tx => {
             await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
             const order = await tx.order.findUnique({ where: { id: orderId }, include: { earning: true, quote: true, payment: true } })
-            if (!order?.payment?.paidAt) throw new BadRequestException('A paid order is required')
+            if (!order?.payment || (!order.payment.paidAt && !order.payment.reportedAmount)) throw new BadRequestException('A paid order is required')
+            if (order.payment.provider !== 'SANDBOX' && (order.payment.id !== payment?.id || order.payment.reference !== payment.reference)) conflict()
             const old = await tx.orderRefund.findUnique({ where: { reference } })
             if (old) return old.orderId === orderId && old.quantity === quantity && old.amount.eq(confirmedAmount) ? { ok: true } : conflict()
             const returned = await tx.orderRefund.aggregate({ where: { orderId }, _sum: { quantity: true, amount: true } })
             const count = quantity + (returned._sum.quantity ?? 0)
             if (count > order.quote.quantity) conflict()
             const full = count === order.quote.quantity
-            const cumulativeAmount = order.quote.total.times(count).div(order.quote.quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+            const received = order.payment.reportedAmount ?? order.quote.total
+            if (!received.eq(order.quote.total) && !full) throw new BadRequestException('An amount mismatch requires a full refund')
+            const cumulativeAmount = received.times(count).div(order.quote.quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
             if (!cumulativeAmount.eq((returned._sum.amount ?? zero).plus(confirmedAmount))) {
                 throw new BadRequestException('Refund amount does not match the order')
             }
@@ -246,7 +263,7 @@ export class Finance {
             if (!saved.count) conflict()
             const dispatchUncertain = order.procurementDispatchedAt || order.tradeNo || order.status === 'RECONCILING' ||
                 order.reviewReason === 'LEGACY_REVIEW' || order.reviewReason === 'PARTIAL_REFUND_AFTER_DISPATCH' || order.reviewReason === 'REFUND_AFTER_DISPATCH'
-            if (full && (order.status === 'DELIVERED' || !dispatchUncertain)) {
+            if (full && (order.delivery || !dispatchUncertain)) {
                 await tx.order.update({ where: { id: orderId }, data: { status: 'REFUNDED', reviewReason: null } })
             } else if (order.status === 'PAID' || order.status === 'RECONCILING' || order.status === 'REVIEW') {
                 await tx.order.update({ where: { id: orderId }, data: {
@@ -270,10 +287,14 @@ export class Finance {
         return db.$transaction(async tx => {
             await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
             const order = await tx.order.findUnique({ where: { id: orderId }, include: { payment: true, quote: true } })
-            if (!order?.payment?.paidAt) throw new NotFoundException()
+            if (!order?.payment || (!order.payment.paidAt && !order.payment.reportedAmount)) throw new NotFoundException()
             const now = new Date()
             let data: Prisma.OrderUpdateInput
-            if (action === 'CONFIRM_COST') {
+            if (action === 'HOLD_REFUND') {
+                if (order.payment.provider === 'SANDBOX' || !['PAID', 'RECONCILING', 'REVIEW', 'DELIVERED'].includes(order.status) ||
+                    ['REFUND_PENDING', 'CHANNEL_REFUND'].includes(order.reviewReason ?? '')) conflict()
+                data = { status: 'REVIEW', reviewReason: 'REFUND_PENDING' }
+            } else if (action === 'CONFIRM_COST') {
                 if (!order.procurementNeedsReview || !['REVIEW', 'DELIVERED', 'REFUNDED'].includes(order.status)) conflict()
                 const actual = amount(body.amount, 6)
                 if (order.procurementAmount && !order.procurementAmount.eq(actual)) {
@@ -285,15 +306,17 @@ export class Finance {
                 const { _sum } = await tx.orderRefund.aggregate({ where: { orderId }, _sum: { quantity: true, amount: true } })
                 const refunded = _sum.quantity ?? 0
                 if (action === 'CLOSE_REFUNDED') {
-                    if (refunded !== order.quote.quantity || !_sum.amount?.eq(order.quote.total)) conflict()
+                    if (refunded !== order.quote.quantity || !_sum.amount?.eq(order.payment.reportedAmount ?? order.quote.total)) conflict()
                     data = { status: 'REFUNDED', reviewReason: null }
                 } else if (action === 'RETRY') {
                     if (refunded || order.procurementDispatchedAt || order.tradeNo || !['PRODUCT_CHANGED', 'COST_LIMIT'].includes(order.reviewReason ?? '')) conflict()
                     data = { status: 'PAID', nextCheck: now, reviewReason: null }
                 } else if (action === 'RECONCILE') {
+                    if (order.payment.closedAt || ['REFUND_PENDING', 'CHANNEL_REFUND'].includes(order.reviewReason ?? '')) conflict()
                     if (refunded || (!order.procurementDispatchedAt && order.reviewReason !== 'LEGACY_REVIEW')) conflict()
                     data = { status: 'RECONCILING', nextCheck: now, reviewReason: null, procurementDispatchedAt: order.procurementDispatchedAt ?? now }
                 } else if (action === 'CONFIRM_DELIVERY') {
+                    if (!order.payment.paidAt || order.payment.closedAt || ['REFUND_PENDING', 'CHANNEL_REFUND'].includes(order.reviewReason ?? '')) conflict()
                     if (refunded >= order.quote.quantity) conflict()
                     if (body.quantity !== order.quote.quantity - refunded) conflict()
                     const content = input(body.delivery, 1, 10_000).trim()

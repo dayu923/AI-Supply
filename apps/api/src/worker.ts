@@ -1,17 +1,19 @@
 import { Logger } from '@nestjs/common'
-import type { Prisma } from '../generated/prisma'
+import type { PaymentProvider, Prisma } from '../generated/prisma'
 import { amount, db, encryptDelivery, procurementBudget } from './store'
 import { upstream } from './upstream'
+import { alipay, queryAlipay } from './alipay'
+import { recordAlipay } from './payments'
 
 const logger = new Logger('Procurement')
 
-export async function runWorker() {
+export async function runWorker(payment: { provider: PaymentProvider; merchantAppId?: string; merchantSellerId?: string } = { provider: 'SANDBOX' }) {
     const now = new Date()
     const orders = await db.order.findMany({
-        where: { status: { in: ['PAID', 'RECONCILING'] }, nextCheck: { lte: now } },
+        where: { status: { in: ['PAID', 'RECONCILING'] }, nextCheck: { lte: now }, paymentProvider: payment.provider, payment: { ...payment, paidAt: { not: null } } },
         orderBy: { nextCheck: 'asc' },
         take: 10,
-        include: { quote: { include: { product: true } } }
+        include: { quote: { include: { product: true } }, payment: true }
     })
     for (const order of orders) {
         const nextCheck = new Date(Date.now() + 120_000)
@@ -43,6 +45,18 @@ export async function runWorker() {
                 if (increased) {
                     await db.order.updateMany({ where: claim, data: { status: 'REVIEW', reviewReason: 'COST_LIMIT' } })
                     continue
+                }
+                if (payment.provider !== 'SANDBOX') {
+                    if (!alipay || !order.payment) continue
+                    const result = await queryAlipay(alipay, order.payment.id)
+                    if (result.code !== '10000' || result.out_trade_no !== order.payment.id || result.trade_no !== order.payment.reference ||
+                        (result.seller_id && result.seller_id !== alipay.merchantSellerId)) continue
+                    if (result.trade_status === 'TRADE_CLOSED') {
+                        await recordAlipay(alipay, result)
+                        continue
+                    }
+                    if (!['TRADE_SUCCESS', 'TRADE_FINISHED'].includes(String(result.trade_status)) ||
+                        !amount(result.total_amount, 2, 16).eq(quote.total)) continue
                 }
                 // Persist the dispatch boundary before making a call that may debit the account.
                 const dispatch = await db.order.updateMany({

@@ -17,19 +17,40 @@ import {
     Req,
     Res,
     ServiceUnavailableException,
+    HttpException,
     UnauthorizedException,
-    Logger
+    Logger,
+    UnsupportedMediaTypeException
 } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
-import { OrderStatus, Prisma, User } from '../generated/prisma'
+import { OrderStatus, Payment, PaymentProvider, Prisma, User } from '../generated/prisma'
 import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
 import { amount, compare, conflict, db, decryptDelivery, derive, digest, encryptDelivery, input, procurementBudget, requireRole, session, token, unique, verifyPassword } from './store'
 import { upstream } from './upstream'
-import { Accounts, Finance, captureEarning, rewardTerms } from './settlement'
+import { Accounts, Finance, rewardTerms } from './settlement'
 import { SocialAccounts } from './social'
 import { runWorker } from './worker'
 import { mailConfigured, sendAccountLink } from './account-email'
+import { alipay, alipayCashier, alipayNotification } from './alipay'
+import { alipayMerchant, lockPayment, reconcileAlipay, recordAlipay, settlePayment } from './payments'
+
+// shortcut: rate counters are per instance, enforce shared limits at ingress before scaling out.
+const attempts = new Map<string, { count: number; until: number }>()
+
+function withinRateLimit(key: string, limit: number) {
+    const now = Date.now()
+    const previous = attempts.get(key)
+    const entry = previous && previous.until > now ? previous : { count: 0, until: now + 60_000 }
+    attempts.set(key, entry)
+    if (entry.count >= limit) return false
+    entry.count++
+    return true
+}
+
+function limitCheckout(operation: string, userId: string, limit: number) {
+    if (!withinRateLimit(operation + ':' + userId, limit)) throw new HttpException('Try again later', 429)
+}
 
 const baseProductFields = { id: true, categoryId: true, categoryName: true, name: true, cover: true, price: true } as const
 const productFields = { ...baseProductFields, upstreamCatalog: true } satisfies Prisma.ProductSelect
@@ -316,9 +337,24 @@ function sandboxPaymentsEnabled() {
     return process.env.SHOP_SANDBOX === '1' && Boolean(process.env.PAYMENT_WEBHOOK_KEY)
 }
 
-const orderFields = { quote: true, payment: true, refunds: { select: { amount: true, quantity: true } } } as const
+function checkoutChannel(currency: string, total?: Prisma.Decimal): PaymentProvider | null {
+    if (sandboxPaymentsEnabled()) return 'SANDBOX'
+    return alipay && currency === 'CNY' && !total?.gt('100000000') ? alipay.provider : null
+}
 
-function orderView(row: Prisma.OrderGetPayload<{ include: typeof orderFields }>) {
+const orderFields = { quote: true, payment: true, refunds: { select: { amount: true, quantity: true } } } as const
+type OrderWithPayment = Prisma.OrderGetPayload<{ include: typeof orderFields }>
+
+function orderCheckout(row: OrderWithPayment, payment: Payment | null = row.payment) {
+    const channel = checkoutChannel(row.quote.currency, row.quote.total)
+    if (!channel || channel !== row.paymentProvider || (payment && payment.provider !== channel)) return null
+    if (channel === 'SANDBOX') return 'sandbox'
+    if (!alipay || (payment && (payment.merchantAppId !== alipay.merchantAppId || payment.merchantSellerId !== alipay.merchantSellerId))) return null
+    return 'alipay'
+}
+
+function orderView(row: OrderWithPayment) {
+    const paymentProvider = orderCheckout(row)
     return {
         id: row.id,
         status: row.status,
@@ -331,7 +367,9 @@ function orderView(row: Prisma.OrderGetPayload<{ include: typeof orderFields }>)
         expiresAt: row.expiresAt,
         createdAt: row.createdAt,
         paymentId: row.payment?.id,
-        checkoutAvailable: sandboxPaymentsEnabled()
+        paymentProvider,
+        paymentClosed: Boolean(row.payment?.closedAt),
+        checkoutAvailable: Boolean(paymentProvider && !row.payment?.closedAt)
     }
 }
 
@@ -542,7 +580,7 @@ class Shop {
             sellerName: process.env.SHOP_SELLER_NAME || null,
             salesTerms: process.env.SHOP_SALES_TERMS || null,
             refundTerms: process.env.SHOP_REFUND_TERMS || null,
-            checkoutAvailable: sandboxPaymentsEnabled(),
+            checkoutAvailable: Boolean(checkoutChannel(shopCurrency(), product.price)),
             descriptionMarkup: typeof description === 'string' && description.length <= 100_000 ? description : null,
             description:
                 typeof description === 'string'
@@ -558,6 +596,7 @@ class Shop {
     @Post('quotes')
     async quote(@Headers('cookie') cookie: string, @Body() body: Record<string, unknown>) {
         const { userId, user } = await session(cookie)
+        limitCheckout('quote', userId, 60)
         if (!body || Object.keys(body).some((key) => !['productId', 'quantity'].includes(key))) throw new BadRequestException('Unsupported quote fields')
         const productId = body.productId
         const quantity = body.quantity
@@ -584,6 +623,7 @@ class Shop {
         const { snapshot, version } = await checkoutTerms(db, user, current, agent, quantity)
         const { unitPrice, total, currency } = snapshot
         if (procurementBudget(snapshot).lt(cost)) throw new ServiceUnavailableException('Retail price needs review')
+        if (alipay && !checkoutChannel(currency, total)) throw new BadRequestException('Amount exceeds the Alipay checkout limit')
         const idempotencyKey = randomUUID()
         const expiresAt = Date.now() + 5 * 60_000
         const proof: QuoteProof = { id: idempotencyKey, userId, productId, quantity, cost: cost.toString(), version, expiresAt }
@@ -613,6 +653,7 @@ class Shop {
         @Body('acknowledgement') acknowledgement: unknown
     ) {
         const { userId, user } = await session(cookie)
+        limitCheckout('order', userId, 30)
         const credential = input(value, 1, 2048)
         const proof = readQuoteProof(credential)
         if (proof && proof.userId !== userId) throw new NotFoundException()
@@ -624,7 +665,7 @@ class Shop {
             row = await db.$transaction(async (tx) => {
                 const existing = await find(tx)
                 if (existing) return existing
-                if (!sandboxPaymentsEnabled()) throw new ServiceUnavailableException('Payment provider is not configured')
+                if (!checkoutChannel(shopCurrency())) throw new ServiceUnavailableException('Payment provider is not configured')
                 if (acknowledgement !== purchaseAcknowledgement) throw new BadRequestException('Purchase acknowledgement required')
                 if (!proof) conflict()
                 const agent = user.agentId ? await lockUser(tx, user.agentId) : null
@@ -635,12 +676,15 @@ class Shop {
                 const { snapshot, version } = await checkoutTerms(tx, user, product, agent, proof.quantity)
                 if (version !== proof.version) conflict()
                 if (procurementBudget(snapshot).lt(proof.cost)) conflict()
+                const paymentProvider = checkoutChannel(snapshot.currency, snapshot.total)
+                if (!paymentProvider) throw new BadRequestException('Amount exceeds the Alipay checkout limit')
                 await tx.orderSnapshot.create({ data: { ...snapshot, id: quoteId, cost: proof.cost, expiresAt: new Date(proof.expiresAt) } })
                 return tx.order.create({
                     data: {
                         userId,
                         key,
                         quoteId,
+                        paymentProvider,
                         expiresAt: new Date(Date.now() + 15 * 60_000),
                         requestNo: String(randomInt(100_000_000, 1_000_000_000)) + String(randomInt(0, 1_000_000_000)).padStart(9, '0')
                     },
@@ -655,20 +699,37 @@ class Shop {
         return orderView(row)
     }
 
-    /** 为当前用户尚未过期的待付款订单创建或复用沙箱支付单。 */
+    /** 为当前用户的订单创建或复用支付单。 */
     @Post('orders/:id/payments')
-    async payment(@Headers('cookie') cookie: string, @Headers('idempotency-key') header: string, @Param('id') id: string) {
-        if (!sandboxPaymentsEnabled()) throw new ServiceUnavailableException('Payment provider is not configured')
+    async payment(@Headers('cookie') cookie: string, @Headers('idempotency-key') header: string, @Param('id') id: string, @Headers('user-agent') userAgent = '') {
         const key = idempotency(header)
         const row = await this.owned(cookie, id)
-        const existing =
-            row.payment ??
-            (await (async () => {
-                if (row.status !== 'AWAITING_PAYMENT' || row.expiresAt <= new Date()) conflict()
-                return db.payment.upsert({ where: { orderId: id }, create: { orderId: id, key }, update: {} })
-            })())
+        limitCheckout('payment', row.userId, 30)
+        const provider = orderCheckout(row)
+        if (!provider) throw new ServiceUnavailableException('Payment provider is not configured for this order')
+        const existing = row.payment ?? await db.$transaction(async tx => {
+            if (provider === 'alipay') await lockUser(tx, row.userId)
+            await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`
+            const latest = await tx.order.findUniqueOrThrow({ where: { id }, select: { status: true, expiresAt: true, payment: true } })
+            if (latest.payment) return latest.payment
+            if (latest.status !== 'AWAITING_PAYMENT' || latest.expiresAt <= new Date()) conflict()
+            if (provider === 'alipay' && await tx.payment.count({
+                where: { order: { userId: row.userId, status: 'AWAITING_PAYMENT', expiresAt: { gt: new Date() } }, paidAt: null, closedAt: null }
+            }) >= 5) throw new HttpException('Too many active payments', 429)
+            return tx.payment.create({ data: {
+                orderId: id, key,
+                ...(provider === 'alipay' && alipay ? { id: randomUUID().replaceAll('-', ''), ...alipayMerchant(alipay), nextCheck: new Date() } : {})
+            } })
+        })
         if (existing.key !== key) conflict()
-        return { id: existing.id, provider: 'sandbox', total: row.quote.total.toFixed(2), currency: row.quote.currency }
+        if (provider !== orderCheckout(row, existing)) conflict()
+        const total = row.quote.total.toFixed(2)
+        let checkoutUrl: string | undefined
+        if (provider === 'alipay' && alipay && !existing.paidAt) {
+            if (row.status !== 'AWAITING_PAYMENT' || existing.closedAt || row.expiresAt <= new Date()) conflict()
+            checkoutUrl = alipayCashier(alipay, existing.id, id, row.quote.name, total, row.expiresAt, userAgent)
+        }
+        return { id: existing.id, provider, total, currency: row.quote.currency, checkoutUrl }
     }
 
     /** 按游标分页查询当前用户的订单，每页最多 20 条。 */
@@ -727,25 +788,12 @@ class Shop {
         try {
             await db.$transaction(async (tx) => {
                 await tx.paymentEvent.create({ data: { id: eventKey, digest: hash } })
-                const payment = await tx.payment.findUnique({ where: { id: input(paymentId) }, include: { order: { include: { quote: true } } } })
-                if (!payment) throw new NotFoundException()
-                const { order } = payment
+                const payment = await lockPayment(tx, input(paymentId))
+                if (payment.provider !== 'SANDBOX' || payment.order.paymentProvider !== 'SANDBOX') throw new NotFoundException()
                 const ref = input(reference)
-                if (!order.quote.total.eq(amount(total, 2, 16)) || currency !== order.quote.currency) conflict()
-                if (payment.paidAt) {
-                    if (payment.reference !== ref) conflict()
-                    return
-                }
-                const now = new Date()
-                const changed = await tx.order.updateMany({
-                    where: { id: order.id, status: 'AWAITING_PAYMENT' },
-                    data: order.expiresAt > now
-                        ? { status: 'PAID', nextCheck: now }
-                        : { status: 'REVIEW', nextCheck: now, reviewReason: 'LATE_PAYMENT' }
-                })
-                if (!changed.count) conflict()
-                await tx.payment.update({ where: { id: payment.id }, data: { paidAt: now, reference: ref } })
-                if (order.expiresAt > now) await captureEarning(tx, order)
+                const gross = amount(total, 2, 16)
+                if (!payment.order.quote.total.eq(gross) || currency !== payment.order.quote.currency) conflict()
+                await settlePayment(tx, payment, ref, gross, new Date())
             })
         } catch (error) {
             if (!unique(error)) throw error
@@ -753,6 +801,19 @@ class Shop {
             if (event?.digest !== hash) conflict()
         }
         return { received: true }
+    }
+
+    @Post('webhooks/payments/alipay')
+    @HttpCode(200)
+    async alipayWebhook(@Req() req: RawBodyRequest<Request>, @Res({ passthrough: true }) response: Response) {
+        if (!alipay) throw new NotFoundException()
+        if (!req.is('application/x-www-form-urlencoded') || !req.rawBody) throw new UnsupportedMediaTypeException()
+        if (req.rawBody.length > 16_384) throw new HttpException('Payment notification is too large', 413)
+        const fields = alipayNotification(alipay, req.rawBody)
+        if (!fields) throw new UnauthorizedException()
+        await recordAlipay(alipay, fields)
+        response.type('text/plain')
+        return 'success'
     }
 }
 
@@ -1099,10 +1160,15 @@ class App {}
 async function bootstrap() {
     if (process.env.NODE_ENV === 'production' && process.env.SHOP_SANDBOX === '1') throw new Error('Sandbox must run outside production')
     const procurement = process.env.PROCUREMENT_ENABLED === '1'
+    const procurementPayments = alipay ? alipayMerchant(alipay) : { provider: 'SANDBOX' as const }
     if (procurement) {
-        if (process.env.SHOP_SANDBOX !== '1') throw new Error('Procurement outside sandbox requires a production payment adapter')
-        const upstreamHost = new URL(process.env.MALL_API_BASE ?? 'https://dayuai.shop').hostname
-        if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstreamHost)) throw new Error('Sandbox procurement requires a local upstream')
+        if (!alipay && !sandboxPaymentsEnabled()) throw new Error('Procurement requires a configured payment provider')
+        const upstreamUrl = new URL(process.env.MALL_API_BASE ?? 'https://dayuai.shop')
+        if (alipay?.provider === 'ALIPAY') {
+            if (upstreamUrl.protocol !== 'https:') throw new Error('Production procurement requires an HTTPS upstream')
+        } else if (!['127.0.0.1', 'localhost', '[::1]'].includes(upstreamUrl.hostname)) {
+            throw new Error('Sandbox procurement requires a local upstream')
+        }
     }
     if (procurement && (!/^[a-f0-9]{64}$/i.test(process.env.DELIVERY_KEY ?? '') || !process.env.MALL_APP_ID || !process.env.MALL_APP_KEY)) {
         throw new Error('Procurement requires upstream credentials and DELIVERY_KEY')
@@ -1113,9 +1179,8 @@ async function bootstrap() {
         app.getHttpAdapter().getInstance().set('trust proxy', 'loopback')
     }
     app.setGlobalPrefix('api/v1')
-    const authAttempts = new Map<string, { count: number; until: number }>()
     const cleanup = setInterval(() => {
-        for (const [ip, entry] of authAttempts) if (entry.until <= Date.now()) authAttempts.delete(ip)
+        for (const [key, entry] of attempts) if (entry.until <= Date.now()) attempts.delete(key)
     }, 60_000)
     cleanup.unref()
     app.use((req: Request, res: Response, next: () => void) => {
@@ -1133,12 +1198,14 @@ async function bootstrap() {
         }
         if (req.method === 'POST' && /^\/api\/v1\/auth\/(login|register|verify|reset|password)(\/request)?\/?$/i.test(req.path)) {
             if (!req.is('application/json')) return res.status(415).json({ message: 'JSON required' })
-            const ip = req.ip ?? 'unknown'
-            const now = Date.now()
-            const previous = authAttempts.get(ip)
-            const entry = previous && previous.until > now ? previous : { count: 0, until: now + 60_000 }
-            if (++entry.count > 10) return res.status(429).json({ message: 'Try again later' })
-            authAttempts.set(ip, entry)
+            if (!withinRateLimit('auth-ip:' + req.ip, 10)) return res.status(429).json({ message: 'Try again later' })
+        }
+        if (req.method === 'POST' && /^\/api\/v1\/(quotes|orders(?:\/[^/]+\/payments)?)\/?$/i.test(req.path)) {
+            if (!withinRateLimit('checkout-ip:' + req.ip, 180)) return res.status(429).json({ message: 'Try again later' })
+        }
+        if (req.method === 'POST' && /^\/api\/v1\/webhooks\/payments\/alipay\/?$/i.test(req.path)) {
+            if (Number(req.headers['content-length']) > 16_384) return res.status(413).json({ message: 'Payment notification is too large' })
+            if (!withinRateLimit('alipay-webhook-ip:' + req.ip, 600)) return res.status(429).json({ message: 'Try again later' })
         }
         next()
     })
@@ -1158,11 +1225,24 @@ async function bootstrap() {
     if (procurement) {
         const tick = async () => {
             try {
-                await runWorker()
+                await runWorker(procurementPayments)
             } catch {
                 console.error('Procurement polling failed')
             }
             setTimeout(() => void tick(), 5000).unref()
+        }
+        void tick()
+    }
+    if (alipay) {
+        const config = alipay
+        const tick = async () => {
+            try {
+                await reconcileAlipay(config)
+            } catch {
+                console.error('Alipay polling failed')
+            } finally {
+                setTimeout(() => void tick(), 10_000).unref()
+            }
         }
         void tick()
     }

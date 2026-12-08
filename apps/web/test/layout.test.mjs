@@ -52,12 +52,14 @@ test('home and service pages share one shell with an active route link', async (
         const activeOrder = { id: '6127394d-5f1d-49d8-bd92-d44ae18acdcc', name: '待支付商品', total: '129.99', currency: 'CNY', quantity: 1,
             status: 'AWAITING_PAYMENT', expiresAt: new Date(Date.now() + 60_000).toISOString(), checkoutAvailable: false }
         const expiredOrder = { ...activeOrder, id: '8957394d-5f1d-49d8-bd92-d44ae18acdcc', expiresAt: new Date(0).toISOString() }
-        const payableOrder = { ...activeOrder, id: 'f127394d-5f1d-49d8-bd92-d44ae18acdcc', checkoutAvailable: true }
+        const payableOrder = { ...activeOrder, id: 'f127394d-5f1d-49d8-bd92-d44ae18acdcc', checkoutAvailable: true, paymentProvider: 'alipay', paymentId: 'alipay-payment' }
         signedIn.setQueryData(['shop-orders', 'user', 'list'], { pages: [{ items: [activeOrder, expiredOrder, payableOrder], nextCursor: null }], pageParams: [''] })
         signedIn.setQueryData(['shop-orders', 'user', 'detail', activeOrder.id], activeOrder)
+        signedIn.setQueryData(['shop-orders', 'user', 'detail', payableOrder.id], payableOrder)
         const openingProduct = render({ pathname: '/product/1/35', state: { product: { id: 35, category_id: 1, name: '订阅商品', currency: 'CNY', price: '35.75' } } }, '/product/:categoryId/:itemId', Product, signedIn)
         const orders = render('/orders', '/orders', Orders, signedIn)
         const orderDetails = render('/orders/' + activeOrder.id, '/orders/:orderId', OrderDetails, signedIn)
+        const alipayDetails = render('/orders/' + payableOrder.id, '/orders/:orderId', OrderDetails, signedIn)
         const ordersWithSlash = render('/orders/', '/orders', Orders, signedIn)
         const guestOrders = render('/orders', '/orders', Orders)
         const auth = render('/auth', '/auth', Auth)
@@ -116,7 +118,8 @@ test('home and service pages share one shell with an active route link', async (
         assert.match(orders, new RegExp('href="/orders/' + payableOrder.id + '"[^>]*>去付款<'))
         assert.match(orders, new RegExp('href="/orders/' + activeOrder.id + '"[^>]*>查看详情<'))
         assert.match(orders, /付款已过期/)
-        assert.match(orderDetails, /支付宝扫码付款/)
+        assert.match(orderDetails, /此订单当前无法在线付款/)
+        assert.match(alipayDetails, /前往支付宝收银台/)
         assert.doesNotMatch(orderDetails, /<table/)
         assert.match(orders, /退出登录/)
         assert.doesNotMatch(orders, /href="\/admin"/)

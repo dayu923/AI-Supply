@@ -17,6 +17,8 @@ export type Order = {
     refundedQuantity?: number
     currency: string
     paymentId?: string
+    paymentProvider?: 'sandbox' | 'alipay' | null
+    paymentClosed?: boolean
     checkoutAvailable: boolean
     expiresAt: string
     status: 'AWAITING_PAYMENT' | 'PAID' | 'RECONCILING' | 'DELIVERED' | 'REVIEW' | 'REFUNDED'

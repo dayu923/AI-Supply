@@ -72,7 +72,7 @@ node --env-file=apps/api/.env apps/api/scripts/promote-admin.cjs VERIFIED_ACCOUN
 node --env-file=apps/api/.env apps/api/scripts/settle-sandbox.cjs PAYMENT_ID 3.00 CNY demo-001
 ```
 
-当前实现的范围为默认规格商品、模拟收款、采购状态核对和文本交付。沙箱采购仅允许本机模拟上游，且沙箱模式在生产环境不可启动。
+本地模拟收款、采购状态核对和文本交付使用上述流程。模拟或支付宝沙箱付款只允许连接本机模拟上游。
 
 启动 `pnpm dev` 后，在 `http://localhost:5173/admin/` 打开后台。商品页可同步、改价、上下架并查看操作记录，订单页可按状态和订单或交易编号核对，余额页可查看签名账号余额。后台复用商城登录会话，可按邮箱查询并启用、停用一级代理。采购扣款金额取上游下单响应，超时或历史数据没有该金额时，按采购请求号或上游单号人工核对。
 
@@ -82,7 +82,7 @@ node --env-file=apps/api/.env apps/api/scripts/settle-sandbox.cjs PAYMENT_ID 3.0
 node --env-file=apps/api/.env apps/api/test/sandbox-flow.cjs
 ```
 
-也可以运行 `DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/TEST_DB pnpm test:e2e`。命令在本地测试库建立隔离 schema，应用迁移，启动模拟货源与 API，并运行交易和结算两套回归。完成后清理进程及测试 schema。GitHub Actions 使用同一命令。
+也可以运行 `DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/TEST_DB pnpm test:e2e`。命令在本地测试库为交易、结算和支付宝三套回归分别建立隔离 schema，应用迁移，并启动模拟货源与 API。支付宝回归使用临时 RSA 密钥验证收银台签名、通知验签和服务端查单，不向支付宝网关发请求。完成后清理进程及测试 schema。GitHub Actions 使用同一命令。
 
 `GET /api/v1/health` 可用于检查 API 和数据库是否就绪。
 
@@ -94,6 +94,19 @@ node --env-file=apps/api/.env apps/api/test/sandbox-flow.cjs
 
 本地如需在端到端测试中加入邮件流程，给沙箱 API 和测试脚本设置相同的 `SANDBOX_MAIL_OUTBOX`（独立的临时文件），并给 API 配置测试用的 `SHOP_PUBLIC_URL=https://example.test`、`SHOP_EMAIL_FROM=shop@example.test` 和 `RESEND_API_KEY=test-fixture`。在 `apps/api` 目录用 `node --env-file=.env --require ./test/mail-outbox.cjs dist/main.js` 启动 API。使用新建的测试数据库和临时收件文件，验收完成后清理。
 
-一级代理场景与执行记录见[测试验证文档](docs/single-level-agent-test-plan.md)。真实收款和真实采购在生产支付适配器接入前处于关闭状态。此时前台展示商品和价格，API 仅允许核对已有订单的幂等提交。
+一级代理场景与执行记录见[测试验证文档](docs/single-level-agent-test-plan.md)。没有可用的收款渠道时，前台仍可展示商品和价格，API 仅允许核对已有订单的幂等提交。
 
 目录同步保留响应里缺失的已上架商品。运营确认货源已移除后可以直接下架，后台下架无需实时询价。相同 ID 明确换成新货源时仍会自动下架待核对。
+
+### 支付宝网站支付
+
+1. 在支付宝开放平台创建应用并签约 [电脑网站支付](https://opendocs.alipay.com/open/028r8t?scene=22)，按 RSA2 公钥模式上传应用公钥。在后端配置 `ALIPAY_APP_ID`、签约商户的 `ALIPAY_SELLER_ID`（支付宝 PID）、应用私钥 `ALIPAY_PRIVATE_KEY` 和支付宝公钥 `ALIPAY_PUBLIC_KEY`。密钥通过部署环境注入，可使用 PEM 或 Base64 正文。
+2. 设置 `SHOP_CURRENCY=CNY`、`SHOP_SANDBOX=0` 和实际公网 HTTPS `SHOP_PUBLIC_URL`。用支付宝沙箱凭据联调时，设置 `ALIPAY_ENV=sandbox` 并在非生产 API 中测试。正式接入使用独立的生产凭据、`ALIPAY_ENV=production` 和 `NODE_ENV=production`。留空 `ALIPAY_ENV` 会关闭支付宝。
+3. 备份并执行 `pnpm --filter @dayu/api db:deploy`，构建并重启 API 和前台。公网入口将 `POST /api/v1/webhooks/payments/alipay` 转发给 API，并允许支付宝提交表单。网站异步通知地址和订单返回地址由后端基于 `SHOP_PUBLIC_URL` 生成。
+4. 从订单页进入支付宝收银台，核对支付宝商户流水、原订单金额、站内状态与佣金。后台主动查单可补录未收到的通知。保持 `PROCUREMENT_ENABLED=0` 完成收款验收后，再按需开启与付款环境匹配的上游自动采购。
+
+支付宝实付金额不符、逾期到账或付款时间无法确认的订单进入后台「全部待核对异常」。支付宝退款先在订单后台选择「暂停履约，准备退款」，再在支付宝商户后台退款。完成后，在结算页填写退款请求号、金额和件数，系统会向支付宝核验结果。实付金额不符的订单按实收金额整单退款。已发起采购的退款订单可能还需要人工核对上游扣款。
+
+应用按账号和 IP 限制报价、下单和创建支付单的频率，每个账号最多同时保留 5 张有效未付的支付宝支付单。频率计数保存在 API 实例内，多实例部署应在入口配置共享限流，并用支付宝账单定期核对直接在商户后台操作的退款。
+
+应用签约手机网站支付后，设置 `ALIPAY_WAP_ENABLED=1`。手机浏览器会跳转手机收银台，取消或完成付款后可返回原订单。两种收银台共用支付单和异步通知。

@@ -27,6 +27,14 @@
 | `GET /orders/:id/delivery` | 订单所有者、已发货 | 返回该单已授权的交付内容，禁止响应缓存。 |
 | `POST /webhooks/payments/:provider` | 服务商验签 | 核对收款或退款事件，幂等更新状态，按服务商约定返回应答。 |
 
+支付宝电脑网站支付通过 `POST /orders/:id/payments` 返回同一笔支付单的 `checkoutUrl`。只有已验签的 `POST /webhooks/payments/alipay` 表单或已验签的服务端查单结果能记账。付款金额取订单快照，对账使用支付宝交易总额 `total_amount`。支付宝返回页只读取本店订单状态。过期未付的支付宝支付单由后台查询并关闭。
+
+设置 `ALIPAY_WAP_ENABLED=1` 后，同一接口按浏览器 User-Agent 为移动端生成手机收银台地址。支付单号、金额、付款期限及通知地址与电脑收银台一致。
+
+已验签但缺少有效付款时间的成功交易保留实付金额和交易号，进入 `PAYMENT_TIME_UNKNOWN` 待核对。后续取得可靠时间且退款未开始时，可再次判断是否满足履约条件。采购派发前重新验签查单。
+
+支付宝订单可通过 `POST /admin/settlements/orders/:id/review` 的 `HOLD_REFUND` 动作暂停履约。完成渠道退款后，在退款登记接口将支付宝退款请求号作为 `reference`，系统验签核对交易号、退款请求号、退款状态和金额。
+
 ## 运营 API
 
 | 方法与路径 | 作用 |

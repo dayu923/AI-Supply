@@ -83,7 +83,8 @@ export function Settlements({ chinese }: { chinese: boolean }) {
         })}{withdrawals?.length === 0 && <p>{tr('当前状态暂无提现', 'No requests in this status')}</p>}
         {queue.hasNextPage && <button className="secondary-button" disabled={queue.isFetching} onClick={() => void queue.fetchNextPage()}>{tr('加载更多', 'Load more')}</button>}</section>
         <section className="surface-card service-card"><h2>{tr('登记已完成的退款','Record confirmed refund')}</h2>
-            <form className="service-form" onSubmit={e => record(e,'refunds')}><input name="orderId" required placeholder={tr('原订单 ID','Order ID')}/><input name="reference" required placeholder={tr('实际退款凭证号','Refund reference')}/><input name="quantity" type="number" min="1" required placeholder={tr('整件退款数量','Refunded units')}/>
+            <p>{tr('支付宝订单请先在订单后台暂停履约，再到支付宝退款。登记时填写支付宝退款请求号。', 'Pause fulfillment on the order before refunding in Alipay. Enter the Alipay refund request ID when recording it.')}</p>
+            <form className="service-form" onSubmit={e => record(e,'refunds')}><input name="orderId" required placeholder={tr('原订单 ID','Order ID')}/><input name="reference" required placeholder={tr('退款请求号或模拟退款凭证号','Refund request ID or sandbox receipt')}/><input name="quantity" type="number" min="1" required placeholder={tr('整件退款数量','Refunded units')}/>
                 <input name="amount" required inputMode="decimal" aria-label={tr('渠道实际退款金额', 'Actual provider refund amount')} placeholder={tr('渠道实际退款金额', 'Actual provider refund amount')} />
                 <button disabled={action.isPending}>{tr('登记并冲减收益','Record refund and reverse earnings')}</button></form></section>
         {action.isError && <p role="alert">{action.error instanceof ApiError && action.error.message === 'Insufficient settled payout balance'

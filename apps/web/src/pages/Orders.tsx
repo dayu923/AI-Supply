@@ -9,7 +9,7 @@ import { Result, useServiceText } from '../components/ServicePieces'
 import './orders.css'
 
 function awaitingPayment(order: Order) {
-    return order.status === 'AWAITING_PAYMENT' && Date.parse(order.expiresAt) > Date.now()
+    return order.status === 'AWAITING_PAYMENT' && !order.paymentClosed && Date.parse(order.expiresAt) > Date.now()
 }
 
 function usePaymentExpiry(orders: Order[]) {
@@ -28,7 +28,7 @@ function Status({ order, zh }: { order: Order; zh: boolean }) {
         : { AWAITING_PAYMENT: 'Awaiting payment', PAID: 'Paid', RECONCILING: 'Checking fulfillment', DELIVERED: 'Delivered', REVIEW: 'Under review', REFUNDED: 'Refunded' }
     const expired = order.status === 'AWAITING_PAYMENT' && !awaitingPayment(order)
     return <span className="order-status" data-state={expired ? 'EXPIRED' : order.status}>
-        {expired ? (zh ? '付款已过期' : 'Payment expired') : labels[order.status]}
+        {expired ? (order.paymentClosed ? (zh ? '支付已关闭' : 'Payment closed') : (zh ? '付款已过期' : 'Payment expired')) : labels[order.status]}
     </span>
 }
 
@@ -38,7 +38,13 @@ function Total({ order }: { order: Order }) {
 
 function PaymentDetails({ order, zh, refresh }: { order: Order; zh: boolean; refresh: () => void }) {
     usePaymentExpiry([order])
-    const payment = useMutation({ mutationFn: () => request(orderPath(order.id) + '/payments', {}, order.id), onSuccess: refresh })
+    const payment = useMutation({
+        mutationFn: () => request<{ checkoutUrl?: string }>(orderPath(order.id) + '/payments', {}, order.id),
+        onSuccess: ({ checkoutUrl }) => {
+            if (checkoutUrl) window.location.assign(checkoutUrl)
+            else refresh()
+        }
+    })
     const delivery = useMutation({ mutationFn: () => request<{ content: string }>(orderPath(order.id) + '/delivery') })
     const payable = awaitingPayment(order)
     return <div className="order-details-grid">
@@ -67,21 +73,27 @@ function PaymentDetails({ order, zh, refresh }: { order: Order; zh: boolean; ref
                 {zh ? '已退款' : 'Refunded'} <strong className="money">{order.currency} {order.refundedAmount}</strong> · {order.refundedQuantity} {zh ? '件' : 'units'}
             </p>}
             {payable && <div className="order-payment-area">
-                {order.paymentId ? <><h3>{zh ? '沙箱支付单已创建' : 'Sandbox payment created'}</h3><p>{order.paymentId}</p></>
+                {order.checkoutAvailable && order.paymentProvider === 'alipay' ? <>
+                    <QrCode size={26} aria-hidden="true" />
+                    <h3>{zh ? '支付宝支付' : 'Pay with Alipay'}</h3>
+                    <button className="button-primary" disabled={payment.isPending} onClick={() => payment.mutate()}>
+                        {zh ? '前往支付宝收银台' : 'Continue to Alipay'}
+                    </button>
+                    {order.paymentId && <p>{zh ? '完成付款后，订单状态将自动更新。' : 'The order status will update after payment is confirmed.'}</p>}
+                </> : order.checkoutAvailable && order.paymentId ? <><h3>{zh ? '沙箱支付单已创建' : 'Sandbox payment created'}</h3><p>{order.paymentId}</p></>
                     : order.checkoutAvailable ? <>
                         <h3>{zh ? '沙箱支付' : 'Sandbox payment'}</h3>
                         <button className="button-primary" disabled={payment.isPending} onClick={() => payment.mutate()}>
                             {zh ? '创建沙箱支付单' : 'Create sandbox payment'}
                         </button>
                     </> : <>
-                        <QrCode size={26} aria-hidden="true" />
-                        <h3>{zh ? '支付宝扫码付款' : 'Scan to pay with Alipay'}</h3>
-                        <p>{zh ? '在线支付暂未开通。接入支付宝后，这里将显示本订单的付款二维码。' : 'Online payments are unavailable. The Alipay QR code for this order will appear here once enabled.'}</p>
+                        <p>{zh ? '此订单当前无法在线付款。' : 'Online payment is unavailable for this order.'}</p>
                     </>}
                 {payment.isError && <p role="alert">{zh ? '创建支付单失败，请重试。' : 'Could not create payment. Try again.'}</p>}
             </div>}
             {!payable && order.status === 'AWAITING_PAYMENT' && <div className="order-payment-area">
-                <p>{zh ? '此订单已超过付款期限。' : 'The payment deadline for this order has passed.'}</p>
+                <p>{order.paymentClosed ? (zh ? '此订单的支付单已关闭。' : 'The payment for this order has closed.')
+                    : (zh ? '此订单已超过付款期限。' : 'The payment deadline for this order has passed.')}</p>
                 <Link className="secondary-button" to="/catalog">{zh ? '返回商品目录' : 'Back to catalog'}</Link>
             </div>}
         </section>
@@ -98,6 +110,10 @@ export function OrderDetails() {
     const session = useSession()
     const { orderId = '' } = useParams()
     const path = orderPath(orderId)
+    const [search, setSearch] = useSearchParams()
+    useEffect(() => {
+        if (search.has('out_trade_no') || search.has('sign')) setSearch({}, { replace: true })
+    }, [search, setSearch])
     const detail = useQuery({
         queryKey: ['shop-orders', session.data?.id, 'detail', orderId],
         enabled: session.isSuccess && Boolean(orderId), queryFn: () => request<Order>(path),

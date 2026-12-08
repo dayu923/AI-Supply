@@ -140,6 +140,7 @@ model Order {
   quote         OrderSnapshot @relation(fields: [quoteId], references: [id])
   key           String
   status        OrderStatus @default(AWAITING_PAYMENT)
+  paymentProvider PaymentProvider @default(SANDBOX)
   requestNo     String      @unique
   tradeNo       String?     @unique
   procurementAmount Decimal? @db.Decimal(18, 6)
@@ -158,13 +159,27 @@ model Order {
   @@index([status, nextCheck])
 }
 
+enum PaymentProvider {
+  SANDBOX
+  ALIPAY_SANDBOX
+  ALIPAY
+}
+
 model Payment {
   id          String  @id @default(uuid())
   orderId     String  @unique
   order       Order   @relation(fields: [orderId], references: [id])
   key         String
-  reference   String? @unique
+  reference   String?
   paidAt      DateTime?
+  provider    PaymentProvider @default(SANDBOX)
+  merchantAppId String?
+  merchantSellerId String?
+  reportedAmount Decimal? @db.Decimal(18, 2)
+  nextCheck   DateTime?
+  closedAt    DateTime?
+  @@unique([provider, reference])
+  @@index([provider, nextCheck])
 }
 
 model PaymentEvent {

@@ -29,7 +29,7 @@ type Order = {
     createdAt: string
     quote: { name: string; cost: string; total: string; currency: string; quantity: number; agentId: string | null; agentPricing: boolean }
     refunds: { reference: string; amount: string; quantity: number }[]
-    payment: { id: string; reference: string | null } | null
+    payment: { id: string; provider: string; reference: string | null; paidAt: string | null; reportedAmount: string | null; closedAt: string | null } | null
 }
 type Audit = { id: string; operator: string; action: string; details: { id?: number; price?: string; published?: boolean; count?: number }; createdAt: string }
 
@@ -173,14 +173,18 @@ function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean
     const [action, setAction] = useState('')
     const refundQuantity = order.refunds.reduce((total, entry) => total + entry.quantity, 0)
     const unresolved = order.status === 'REVIEW'
+    const refundHold = ['REFUND_PENDING', 'CHANNEL_REFUND'].includes(order.reviewReason ?? '')
     const remaining = order.quote.quantity - refundQuantity
     const options = [
+        ...(order.payment?.provider !== 'SANDBOX' && !refundHold && ['PAID', 'RECONCILING', 'REVIEW', 'DELIVERED'].includes(order.status)
+            ? [{ value: 'HOLD_REFUND', label: tr('暂停履约，准备退款', 'Pause fulfillment for refund') }] : []),
         ...(unresolved && !refundQuantity && ['PRODUCT_CHANGED', 'COST_LIMIT'].includes(order.reviewReason ?? '')
             ? [{ value: 'RETRY', label: tr('重新检查并采购', 'Recheck and retry purchase') }] : []),
-        ...(unresolved && !refundQuantity && (order.procurementDispatchedAt || order.reviewReason === 'LEGACY_REVIEW')
+        ...(unresolved && !refundHold && !order.payment?.closedAt && !refundQuantity && (order.procurementDispatchedAt || order.reviewReason === 'LEGACY_REVIEW')
             ? [{ value: 'RECONCILE', label: tr('恢复按原请求号查单', 'Resume lookup with original reference') }] : []),
         ...(unresolved && !remaining ? [{ value: 'CLOSE_REFUNDED', label: tr('确认上游已核对，结案为已退款', 'Confirm reconciliation and close as refunded') }] : []),
-        ...(unresolved && remaining > 0 ? [{ value: 'CONFIRM_DELIVERY', label: tr(`登记剩余 ${remaining} 件的交付`, `Record delivery of the remaining ${remaining} units`) }] : []),
+        ...(unresolved && !refundHold && !order.payment?.closedAt && order.payment?.paidAt && remaining > 0
+            ? [{ value: 'CONFIRM_DELIVERY', label: tr(`登记剩余 ${remaining} 件的交付`, `Record delivery of the remaining ${remaining} units`) }] : []),
         ...(order.procurementNeedsReview && ['REVIEW', 'DELIVERED', 'REFUNDED'].includes(order.status)
             ? [{ value: 'CONFIRM_COST', label: tr('核对并确认采购实扣', 'Confirm reconciled supplier debit') }] : [])
     ]
@@ -239,6 +243,10 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
         TRADE_MISMATCH: tr('上游订单号不一致', 'Supplier references do not match'),
         UPSTREAM_REFUND: tr('上游退款或关闭交付', 'Supplier refunded or cancelled delivery'),
         LATE_PAYMENT: tr('付款已超过截止时间', 'Payment arrived after the deadline'),
+        PAYMENT_AMOUNT_MISMATCH: tr('支付宝实付金额与订单不一致', 'Alipay payment amount differs from the order'),
+        PAYMENT_TIME_UNKNOWN: tr('支付宝付款时间待核对', 'Alipay payment time unconfirmed'),
+        REFUND_PENDING: tr('退款处理中，履约暂停', 'Refund pending, fulfillment paused'),
+        CHANNEL_REFUND: tr('支付宝交易已关闭，待核对退款', 'Alipay trade closed, refund to reconcile'),
         PARTIAL_REFUND: tr('已部分退款，剩余待履约', 'Partially refunded, fulfillment pending'),
         PARTIAL_REFUND_AFTER_DISPATCH: tr('采购已发起，部分退款待核对', 'Purchase started, partial refund to reconcile'),
         REFUND_AFTER_DISPATCH: tr('已整单退款，采购结果待核对', 'Fully refunded, purchase to reconcile'),
@@ -408,6 +416,7 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                             {states[order.status] ?? order.status}
                                         </Tag>
                                         {order.reviewReason && <small>{reasons[order.reviewReason] ?? order.reviewReason}</small>}
+                                        {order.reviewReason === 'PAYMENT_AMOUNT_MISMATCH' && <small>{tr('请核对支付宝商户流水。', 'Reconcile this transaction in the Alipay merchant console.')}</small>}
                                     </td>
                                     <td>
                                         <time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleString(chinese ? 'zh-CN' : 'en')}</time>
@@ -427,6 +436,10 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                                 <dd>{order.payment?.id ?? '—'}</dd>
                                                 <dt>{tr('支付流水', 'Payment reference')}</dt>
                                                 <dd>{order.payment?.reference ?? '—'}</dd>
+                                                {order.payment?.reportedAmount && <Fragment>
+                                                    <dt>{tr('渠道交易金额', 'Provider-reported total')}</dt>
+                                                    <dd>{order.quote.currency} {order.payment.reportedAmount}</dd>
+                                                </Fragment>}
                                                 <dt>{tr('采购请求', 'Procurement request')}</dt>
                                                 <dd>{order.requestNo}</dd>
                                                 <dt>{tr('上游单号', 'Upstream trade')}</dt>
@@ -437,7 +450,9 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                                 </Fragment>)}
                                             </dl>
                                         </details>
-                                        {(order.status === 'REVIEW' || (order.procurementNeedsReview && ['DELIVERED', 'REFUNDED'].includes(order.status))) &&
+                                        {(order.payment?.paidAt || order.payment?.reportedAmount) && (order.status === 'REVIEW' ||
+                                            (order.payment.provider !== 'SANDBOX' && ['PAID', 'RECONCILING', 'DELIVERED'].includes(order.status)) ||
+                                            (order.procurementNeedsReview && ['DELIVERED', 'REFUNDED'].includes(order.status))) &&
                                             <Button size="small" onClick={() => setReviewing(order)}>{tr('处理异常', 'Resolve exception')}</Button>}
                                     </td>
                                 </tr>
