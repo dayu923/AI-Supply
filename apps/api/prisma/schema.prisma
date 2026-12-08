@@ -176,6 +176,7 @@ model Payment {
   merchantAppId String?
   merchantSellerId String?
   reportedAmount Decimal? @db.Decimal(18, 2)
+  reportedRefundAmount Decimal? @db.Decimal(18, 2)
   nextCheck   DateTime?
   closedAt    DateTime?
   @@unique([provider, reference])

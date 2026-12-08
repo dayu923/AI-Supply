@@ -58,14 +58,14 @@ async function main() {
         await api('agent/products/' + product.id + '/price', agent.cookie, { price: '4.00', version: row.version })
         assert.equal((await api('catalog/products/' + product.id, buyer.cookie)).checkoutAvailable, true)
 
-        async function createOrder(customer = buyer) {
-            const quote = await api('quotes', customer.cookie, { productId: product.id, quantity: 1 })
+        async function createOrder(customer = buyer, quantity = 1) {
+            const quote = await api('quotes', customer.cookie, { productId: product.id, quantity })
             return api('orders', customer.cookie, {
                 quoteId: quote.quoteId, acknowledgement: '我已经查看并且阅读商品详情和注意事项'
             }, { 'Idempotency-Key': quote.idempotencyKey })
         }
-        async function start() {
-            const order = await createOrder()
+        async function start(quantity = 1) {
+            const order = await createOrder(buyer, quantity)
             const path = 'orders/' + order.id + '/payments'
             const headers = { 'Idempotency-Key': order.id }
             const [payment, repeat] = await Promise.all([api(path, buyer.cookie, {}, headers), api(path, buyer.cookie, {}, headers)])
@@ -83,7 +83,7 @@ async function main() {
             assert.ok(verify('RSA-SHA256', Buffer.from(source), process.env.ALIPAY_FIXTURE_MERCHANT_PUBLIC_KEY, Buffer.from(signature, 'base64')))
             const { out_trade_no, total_amount, time_expire } = JSON.parse(fields.biz_content)
             assert.equal(out_trade_no, payment.id)
-            assert.equal(total_amount, '4.00')
+            assert.equal(total_amount, order.total)
             assert.equal(time_expire, alipayTime(new Date(order.expiresAt)))
             return { order, payment }
         }
@@ -156,13 +156,17 @@ async function main() {
         const paid = { trade_status: 'TRADE_SUCCESS', total_amount: '4.00', send_pay_date: alipayTime(new Date()) }
         const fixturePath = process.env.ALIPAY_FIXTURE_RESPONSES
         const refundRequest = randomUUID()
-        writeFileSync(fixturePath + '.new', JSON.stringify({
+        const fixtures = {
             [mismatch.payment.id]: { refunds: { [refundRequest]: { trade_no: 'TRADE' + mismatch.payment.id, refund_amount: '3.99' } } },
             [queried.payment.id]: { ...paid, trade_no: 'QUERY' + queried.payment.id },
             [closed.payment.id]: { trade_status: 'WAIT_BUYER_PAY', total_amount: '4.00' },
             [badQuery.payment.id]: { ...paid, trade_no: 'BAD' + badQuery.payment.id, corrupt: true }
-        }))
-        renameSync(fixturePath + '.new', fixturePath)
+        }
+        function updateFixtures() {
+            writeFileSync(fixturePath + '.new', JSON.stringify(fixtures))
+            renameSync(fixturePath + '.new', fixturePath)
+        }
+        updateFixtures()
         const refund = { orderId: mismatch.order.id, reference: refundRequest, quantity: 1, amount: '3.99' }
         await api('admin/settlements/refunds', admin.cookie, { ...refund, reference: randomUUID() }, {}, 409)
         await api('admin/settlements/refunds', admin.cookie, { ...refund, amount: '4.00' }, {}, 409)
@@ -189,6 +193,16 @@ async function main() {
         assert.equal((await db.order.findUniqueOrThrow({ where: { id: legacy.id } })).status, 'PAID')
         await api('admin/settlements/orders/' + queried.order.id + '/review', admin.cookie, { action: 'HOLD_REFUND', note: 'Prepare refund' })
         assert.equal((await db.order.findUniqueOrThrow({ where: { id: queried.order.id } })).reviewReason, 'REFUND_PENDING')
+        const queriedReview = 'admin/settlements/orders/' + queried.order.id + '/review'
+        const resume = { action: 'RESUME_AFTER_REFUND', note: 'Confirmed no outstanding refund', refundChecked: true }
+        await api(queriedReview, admin.cookie, { ...resume, refundChecked: false }, {}, 409)
+        await api(queriedReview, admin.cookie, resume)
+        assert.equal((await db.order.findUniqueOrThrow({ where: { id: queried.order.id } })).status, 'DELIVERED')
+        await api(queriedReview, admin.cookie, { action: 'HOLD_REFUND', note: 'Prepare refund again' })
+        fixtures[queried.payment.id].trade_status = 'TRADE_CLOSED'
+        updateFixtures()
+        await api(queriedReview, admin.cookie, resume, {}, 409)
+        assert.equal((await db.order.findUniqueOrThrow({ where: { id: queried.order.id } })).reviewReason, 'CHANNEL_REFUND')
         await notify(queried.payment, { trade_no: 'QUERY' + queried.payment.id, trade_status: 'TRADE_CLOSED' })
         assert.equal((await db.order.findUniqueOrThrow({ where: { id: queried.order.id } })).reviewReason, 'CHANNEL_REFUND')
         await notify(queried.payment, { trade_no: 'QUERY' + queried.payment.id })
@@ -208,7 +222,36 @@ async function main() {
             method: 'POST', headers: { Origin: base, Cookie: limited.cookie, 'Content-Type': 'application/json', 'Idempotency-Key': order.id }, body: '{}'
         })))
         assert.deepEqual(responses.map(response => response.status).sort(), [201, 201, 201, 201, 201, 429])
-        console.log('Alipay flow passed: signed checkout, callback validation, refund verification and holds, payment time, concurrent checkout limit, signed query, and procurement isolation.')
+
+        const partial = await start(3)
+        const partialTrade = { total_amount: '12.00', trade_no: 'TRADE' + partial.payment.id }
+        const firstRefund = randomUUID()
+        const secondRefund = randomUUID()
+        const lookup = 'admin/orders/' + partial.order.id + '/payment-query'
+        const partialReview = 'admin/settlements/orders/' + partial.order.id + '/review'
+        fixtures[partial.payment.id] = {
+            ...paid, ...partialTrade, refund_fee: '8.00',
+            refunds: Object.fromEntries([firstRefund, secondRefund].map(reference => [reference, { ...partialTrade, refund_amount: '4.00' }]))
+        }
+        // The signed notice can arrive before the original success notification.
+        await notify(partial.payment, { ...partialTrade, refund_fee: '8.00' })
+        updateFixtures()
+        await api(lookup, buyer.cookie, {}, {}, 403)
+        assert.deepEqual(await api(lookup, admin.cookie, {}), { tradeStatus: 'TRADE_SUCCESS' })
+        const partialOrder = () => db.order.findUniqueOrThrow({ where: { id: partial.order.id }, include: { payment: true, earning: true } })
+        assert.equal((await partialOrder()).reviewReason, 'CHANNEL_REFUND')
+        assert.equal((await partialOrder()).payment.reportedRefundAmount.toFixed(2), '8.00')
+        assert.equal((await partialOrder()).procurementDispatchedAt, null)
+        await api(partialReview, admin.cookie, resume, {}, 409)
+        for (const reference of [firstRefund, secondRefund]) {
+            await api('admin/settlements/refunds', admin.cookie, { orderId: partial.order.id, reference, quantity: 1, amount: '4.00' })
+            assert.equal((await partialOrder()).reviewReason, reference === firstRefund ? 'CHANNEL_REFUND' : 'PARTIAL_REFUND')
+        }
+        await notify(partial.payment, { ...partialTrade, refund_fee: '4.00' })
+        await notify(partial.payment, { ...partialTrade, refund_fee: '8.00' })
+        assert.equal((await partialOrder()).reviewReason, 'PARTIAL_REFUND')
+        assert.equal((await partialOrder()).earning.reversed.toFixed(2), '1.80')
+        console.log('Alipay flow passed: signed checkout, callback validation, refund verification and recovery, partial refund reconciliation, payment time, concurrent checkout limit, signed query, and procurement isolation.')
     } finally {
         await db.$disconnect()
     }

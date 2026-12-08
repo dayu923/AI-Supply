@@ -1,5 +1,6 @@
 import { AlipaySdk } from 'alipay-sdk'
 import { createPrivateKey, createPublicKey } from 'node:crypto'
+import { amount } from './store'
 
 const shanghaiOffset = 8 * 3_600_000
 
@@ -56,6 +57,13 @@ export function loadAlipay(env = process.env) {
 export type Alipay = NonNullable<ReturnType<typeof loadAlipay>>
 
 export const alipay = loadAlipay()
+
+export const alipayPaidStatuses = new Set(['TRADE_SUCCESS', 'TRADE_FINISHED'])
+
+export function alipayRefundTotal(value: unknown) {
+    if (value == null || /^(?:0|0\.0{1,2})$/.test(String(value))) return null
+    return amount(value, 2, 16)
+}
 
 export function queryAlipay(config: Alipay, paymentId: string) {
     return config.sdk.exec('alipay.trade.query', {

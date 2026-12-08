@@ -32,8 +32,8 @@ import { Accounts, Finance, rewardTerms } from './settlement'
 import { SocialAccounts } from './social'
 import { runWorker } from './worker'
 import { mailConfigured, sendAccountLink } from './account-email'
-import { alipay, alipayCashier, alipayNotification } from './alipay'
-import { alipayMerchant, lockPayment, reconcileAlipay, recordAlipay, settlePayment } from './payments'
+import { alipay, alipayCashier, alipayNotification, queryAlipay } from './alipay'
+import { alipayMerchant, lockPayment, matchesAlipayTrade, reconcileAlipay, recordAlipay, settlePayment } from './payments'
 
 // shortcut: rate counters are per instance, enforce shared limits at ingress before scaling out.
 const attempts = new Map<string, { count: number; until: number }>()
@@ -979,6 +979,21 @@ class Operations {
             }
         })
     }
+
+    @Post('orders/:id/payment-query')
+    async queryOrderPayment(@Headers('cookie') cookie: string, @Param('id') orderId: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
+        if (!alipay) throw new ServiceUnavailableException('Alipay is unavailable')
+        const payment = await db.payment.findFirst({ where: { orderId, ...alipayMerchant(alipay) }, select: { id: true } })
+        if (!payment) throw new NotFoundException()
+        const result = await queryAlipay(alipay, payment.id)
+            .catch(() => { throw new ServiceUnavailableException('Alipay trade verification is unavailable') })
+        if (result.code === '40004' && result.sub_code === 'ACQ.TRADE_NOT_EXIST') return { tradeStatus: 'NOT_FOUND' }
+        if (!matchesAlipayTrade(alipay, payment.id, result)) throw new ServiceUnavailableException('Alipay trade verification is unavailable')
+        await recordAlipay(alipay, result)
+        return { tradeStatus: result.trade_status }
+    }
+
     @Get('accounts')
     async account(@Headers('cookie') cookie: string, @Query('email') email: string) {
         await requireRole(cookie, 'SUPER_ADMIN')

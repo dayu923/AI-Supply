@@ -1,11 +1,9 @@
 import { Logger, NotFoundException } from '@nestjs/common'
 import { Prisma } from '../generated/prisma'
-import { type Alipay, alipayPaidAt, alipayTime, queryAlipay } from './alipay'
-import { captureEarning } from './settlement'
+import { type Alipay, alipayPaidAt, alipayPaidStatuses, alipayRefundTotal, alipayTime, queryAlipay } from './alipay'
 import { amount, conflict, db, input, unique } from './store'
 
 const logger = new Logger('Alipay')
-const paidStatuses = new Set(['TRADE_SUCCESS', 'TRADE_FINISHED'])
 const paymentOrder = { order: { include: { quote: true } } } as const
 type PaidOrder = Prisma.PaymentGetPayload<{ include: typeof paymentOrder }>
 
@@ -13,11 +11,27 @@ export function alipayMerchant(config: Alipay) {
     return { provider: config.provider, merchantAppId: config.merchantAppId, merchantSellerId: config.merchantSellerId } as const
 }
 
+export function matchesAlipayTrade(config: Alipay, paymentId: string, result: Record<string, unknown>) {
+    return result.code === '10000' && result.out_trade_no === paymentId &&
+        (!result.seller_id || result.seller_id === config.merchantSellerId)
+}
+
 export async function lockPayment(tx: Prisma.TransactionClient, id: string) {
     await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${id} FOR UPDATE`
+    await tx.$queryRaw`SELECT o.id FROM "Order" o JOIN "Payment" p ON p."orderId" = o.id WHERE p.id = ${id} FOR UPDATE OF o`
     const payment = await tx.payment.findUnique({ where: { id }, include: paymentOrder })
     if (!payment) throw new NotFoundException()
     return payment
+}
+
+async function captureEarning(tx: Prisma.TransactionClient, order: PaidOrder['order']) {
+    const { quote } = order
+    if (!quote.beneficiaryId || !quote.rewardKind || !quote.rewardAmount) return
+    // The unique firstBuyerId chooses one qualifying order across simultaneous callbacks.
+    await tx.earning.createMany({ skipDuplicates: true, data: [{
+        orderId: order.id, beneficiaryId: quote.beneficiaryId, firstBuyerId: quote.rewardKind === 'PROMO' ? order.userId : null,
+        kind: quote.rewardKind, amount: quote.rewardAmount, currency: quote.currency
+    }] })
 }
 
 export async function settlePayment(tx: Prisma.TransactionClient, payment: PaidOrder, reference: string, total: Prisma.Decimal, paidAt: Date | null) {
@@ -46,37 +60,46 @@ export async function recordAlipay(config: Alipay, fields: Record<string, unknow
         const payment = await lockPayment(tx, id)
         if (payment.provider !== config.provider || payment.order.paymentProvider !== config.provider || payment.merchantAppId !== config.merchantAppId ||
             payment.merchantSellerId !== config.merchantSellerId || payment.order.quote.currency !== 'CNY') conflict()
-        if (!paidStatuses.has(status)) {
-            if (status !== 'WAIT_BUYER_PAY' && status !== 'TRADE_CLOSED') conflict()
-            if (status === 'TRADE_CLOSED') {
-                if (payment.reportedAmount) {
-                    if (fields.trade_no !== payment.reference) conflict()
-                    await tx.order.updateMany({
-                        where: { id: payment.orderId, status: { in: ['PAID', 'RECONCILING', 'DELIVERED', 'REVIEW'] } },
-                        data: { status: 'REVIEW', reviewReason: 'CHANNEL_REFUND' }
+        if (status === 'WAIT_BUYER_PAY') return
+        const closed = status === 'TRADE_CLOSED'
+        if (!closed && !alipayPaidStatuses.has(status)) conflict()
+        const refundTotal = alipayRefundTotal(fields.refund_fee)
+        const total = !closed || refundTotal ? amount(fields.total_amount, 2, 16) : payment.reportedAmount
+        const reference = total ? input(fields.trade_no, 1, 128) : null
+        if (payment.reportedAmount && (payment.reference !== reference || !total?.eq(payment.reportedAmount))) conflict()
+        if (refundTotal && (!total || refundTotal.gt(total))) conflict()
+        if (!closed && total && reference) {
+            if (!payment.order.quote.total.eq(total)) {
+                if (!payment.reportedAmount) {
+                    const changed = await tx.order.updateMany({
+                        where: { id: payment.orderId, status: 'AWAITING_PAYMENT' },
+                        data: { status: 'REVIEW', reviewReason: 'PAYMENT_AMOUNT_MISMATCH' }
                     })
+                    if (!changed.count) conflict()
+                    await tx.payment.update({ where: { id }, data: { reference, reportedAmount: total, nextCheck: null } })
+                    logger.warn(`Alipay amount mismatch for payment ${id}`)
                 }
-                await tx.payment.update({ where: { id }, data: { closedAt: payment.closedAt ?? new Date(), nextCheck: null } })
+            } else if (!['CHANNEL_REFUND', 'REFUND_PENDING'].includes(payment.order.reviewReason ?? '') && payment.order.status !== 'REFUNDED') {
+                await settlePayment(tx, payment, reference, total, alipayPaidAt(fields.gmt_payment ?? fields.send_pay_date))
             }
-            return
         }
-        const total = amount(fields.total_amount, 2, 16)
-        const reference = input(fields.trade_no, 1, 128)
-        if (payment.reportedAmount && (payment.reference !== reference || !payment.reportedAmount.eq(total))) conflict()
-        if (!payment.order.quote.total.eq(total)) {
-            if (payment.reference === reference && !payment.paidAt && payment.reportedAmount?.eq(total)) return
-            const changed = await tx.order.updateMany({
-                where: { id: payment.orderId, status: 'AWAITING_PAYMENT' },
-                data: { status: 'REVIEW', reviewReason: 'PAYMENT_AMOUNT_MISMATCH' }
-            })
-            if (!changed.count) conflict()
-            await tx.payment.update({ where: { id }, data: { reference, reportedAmount: total, nextCheck: null } })
-            logger.warn(`Alipay amount mismatch for payment ${id}`)
-            return
+        const newRefundTotal = refundTotal && refundTotal.gt(payment.reportedRefundAmount ?? 0) ? refundTotal : null
+        if (newRefundTotal || (closed && total)) {
+            const recorded = await tx.orderRefund.aggregate({ where: { orderId: payment.orderId }, _sum: { amount: true } })
+            const channelTotal = closed ? total : newRefundTotal
+            if (channelTotal?.gt(recorded._sum.amount ?? 0)) {
+                await tx.order.updateMany({
+                    where: { id: payment.orderId, status: { not: 'REFUNDED' } },
+                    data: { status: 'REVIEW', reviewReason: 'CHANNEL_REFUND' }
+                })
+            }
         }
-        if (payment.order.reviewReason === 'CHANNEL_REFUND' || payment.order.reviewReason === 'REFUND_PENDING' || payment.order.status === 'REFUNDED') return
-        const paidAt = alipayPaidAt(fields.gmt_payment ?? fields.send_pay_date)
-        await settlePayment(tx, payment, reference, total, paidAt)
+        if (closed || newRefundTotal) {
+            await tx.payment.update({ where: { id }, data: {
+                ...(closed ? { closedAt: payment.closedAt ?? new Date(), nextCheck: null } : {}),
+                ...(newRefundTotal ? { reference, reportedAmount: total, reportedRefundAmount: newRefundTotal, nextCheck: null } : {})
+            } })
+        }
     }).catch(error => {
         if (unique(error)) conflict()
         throw error
@@ -100,7 +123,7 @@ export async function reconcileAlipay(config: Alipay) {
             const result = await queryAlipay(config, id)
             let closed = result.code === '40004' && result.sub_code === 'ACQ.TRADE_NOT_EXIST' && now.getTime() >= order.expiresAt.getTime() + 120_000
             if (result.code === '10000') {
-                if (result.out_trade_no !== id || (result.seller_id && result.seller_id !== config.merchantSellerId)) conflict()
+                if (!matchesAlipayTrade(config, id, result)) conflict()
                 if (result.trade_status === 'WAIT_BUYER_PAY' && expired) {
                     const reply = await config.sdk.exec('alipay.trade.close', params, { validateSign: true })
                     closed = reply.code === '10000' && reply.out_trade_no === id

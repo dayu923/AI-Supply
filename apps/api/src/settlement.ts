@@ -1,11 +1,19 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, NotFoundException, Param, Post, Query, ServiceUnavailableException, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
-import { OrderSnapshot, Prisma, User, WithdrawalStatus } from '../generated/prisma'
+import { Prisma, User, WithdrawalStatus } from '../generated/prisma'
 import { amount, conflict, db, decryptDelivery, encryptDelivery, input, requireRole, session, token, unique } from './store'
-import { alipay, alipayTime } from './alipay'
+import { alipay, alipayPaidStatuses, alipayRefundTotal, alipayTime, queryAlipay } from './alipay'
+import { matchesAlipayTrade, recordAlipay } from './payments'
 
 type Tx = Prisma.TransactionClient
 const zero = new Prisma.Decimal(0)
+
+function latestRefundHold(client: Pick<Tx, 'operationAudit'>, orderId: string) {
+    return client.operationAudit.findFirst({
+        where: { action: 'order.HOLD_REFUND', details: { path: ['orderId'], equals: orderId } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, details: true }
+    })
+}
 const day = 86_400_000
 const currency = 'CNY'
 const withdrawalFields = { id: true, amount: true, currency: true, status: true, note: true, receipt: true, channel: true, createdAt: true } as const
@@ -21,14 +29,6 @@ export function rewardTerms(user: User, agentPricing: boolean, unit: Prisma.Deci
         return { holdDays, ruleVersion, beneficiaryId: user.referrerId, rewardKind: 'PROMO', rewardAmount: amount(bonus) }
     }
     return {}
-}
-
-export async function captureEarning(tx: Tx, order: { id: string; userId: string; quote: OrderSnapshot }) {
-    const q = order.quote
-    if (!q.beneficiaryId || !q.rewardKind || !q.rewardAmount) return
-    // The unique firstBuyerId chooses one paid qualifying order, even across simultaneous callbacks.
-    await tx.earning.createMany({ skipDuplicates: true, data: [{ orderId: order.id, beneficiaryId: q.beneficiaryId,
-        firstBuyerId: q.rewardKind === 'PROMO' ? order.userId : null, kind: q.rewardKind, amount: q.rewardAmount, currency: q.currency }] })
 }
 
 async function lockOwner(tx: Tx, userId: string) {
@@ -253,7 +253,8 @@ export class Finance {
             const received = order.payment.reportedAmount ?? order.quote.total
             if (!received.eq(order.quote.total) && !full) throw new BadRequestException('An amount mismatch requires a full refund')
             const cumulativeAmount = received.times(count).div(order.quote.quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-            if (!cumulativeAmount.eq((returned._sum.amount ?? zero).plus(confirmedAmount))) {
+            const newRefundAmount = (returned._sum.amount ?? zero).plus(confirmedAmount)
+            if (!cumulativeAmount.eq(newRefundAmount)) {
                 throw new BadRequestException('Refund amount does not match the order')
             }
             const earning = order.earning
@@ -266,8 +267,10 @@ export class Finance {
             if (full && (order.delivery || !dispatchUncertain)) {
                 await tx.order.update({ where: { id: orderId }, data: { status: 'REFUNDED', reviewReason: null } })
             } else if (order.status === 'PAID' || order.status === 'RECONCILING' || order.status === 'REVIEW') {
+                const channelRefund = order.payment.closedAt || order.payment.reportedRefundAmount?.gt(newRefundAmount)
                 await tx.order.update({ where: { id: orderId }, data: {
-                    status: 'REVIEW', reviewReason: full ? 'REFUND_AFTER_DISPATCH' : dispatchUncertain ? 'PARTIAL_REFUND_AFTER_DISPATCH' : 'PARTIAL_REFUND'
+                    status: 'REVIEW', reviewReason: full ? 'REFUND_AFTER_DISPATCH' : channelRefund ? 'CHANNEL_REFUND'
+                        : dispatchUncertain ? 'PARTIAL_REFUND_AFTER_DISPATCH' : 'PARTIAL_REFUND'
                 } })
             }
             if (earning) {
@@ -284,6 +287,20 @@ export class Finance {
         const action = body.action
         const note = input(body.note, 1, 500).trim()
         if (!note) throw new BadRequestException('A reconciliation note is required')
+        const refundHold = action === 'RESUME_AFTER_REFUND' ? await latestRefundHold(db, orderId) : null
+        if (action === 'RESUME_AFTER_REFUND') {
+            if (body.refundChecked !== true || !refundHold || !alipay) conflict()
+            const order = await db.order.findUnique({ where: { id: orderId }, include: { payment: true } })
+            const payment = order?.payment
+            if (order?.reviewReason !== 'REFUND_PENDING' || !payment?.reference || !payment.reportedAmount || payment.closedAt ||
+                payment.provider !== alipay.provider || payment.merchantAppId !== alipay.merchantAppId ||
+                payment.merchantSellerId !== alipay.merchantSellerId) conflict()
+            const result = await queryAlipay(alipay, payment.id)
+                .catch(() => { throw new ServiceUnavailableException('Alipay trade verification is unavailable') })
+            if (!matchesAlipayTrade(alipay, payment.id, result) || result.trade_no !== payment.reference) conflict()
+            if (result.trade_status === 'TRADE_CLOSED' || alipayRefundTotal(result.refund_fee)) await recordAlipay(alipay, result)
+            if (!alipayPaidStatuses.has(String(result.trade_status)) || !amount(result.total_amount, 2, 16).eq(payment.reportedAmount)) conflict()
+        }
         return db.$transaction(async tx => {
             await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
             const order = await tx.order.findUnique({ where: { id: orderId }, include: { payment: true, quote: true } })
@@ -305,7 +322,16 @@ export class Finance {
                 if (order.status !== 'REVIEW') conflict()
                 const { _sum } = await tx.orderRefund.aggregate({ where: { orderId }, _sum: { quantity: true, amount: true } })
                 const refunded = _sum.quantity ?? 0
-                if (action === 'CLOSE_REFUNDED') {
+                if (action === 'RESUME_AFTER_REFUND') {
+                    const currentHold = await latestRefundHold(tx, orderId)
+                    if (order.reviewReason !== 'REFUND_PENDING' || order.payment.closedAt || !refundHold || currentHold?.id !== refundHold.id ||
+                        order.payment.reportedRefundAmount?.gt(_sum.amount ?? zero)) conflict()
+                    const details = refundHold.details as { previousStatus?: unknown; previousReason?: unknown }
+                    const { previousStatus, previousReason } = details
+                    if (previousStatus !== 'REVIEW' && previousStatus !== 'PAID' && previousStatus !== 'RECONCILING' && previousStatus !== 'DELIVERED') conflict()
+                    if (previousStatus !== 'REVIEW' && !order.payment.paidAt) conflict()
+                    data = { status: previousStatus, reviewReason: typeof previousReason === 'string' ? previousReason : null, nextCheck: now }
+                } else if (action === 'CLOSE_REFUNDED') {
                     if (refunded !== order.quote.quantity || !_sum.amount?.eq(order.payment.reportedAmount ?? order.quote.total)) conflict()
                     data = { status: 'REFUNDED', reviewReason: null }
                 } else if (action === 'RETRY') {

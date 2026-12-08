@@ -33,7 +33,9 @@
 
 已验签但缺少有效付款时间的成功交易保留实付金额和交易号，进入 `PAYMENT_TIME_UNKNOWN` 待核对。后续取得可靠时间且退款未开始时，可再次判断是否满足履约条件。采购派发前重新验签查单。
 
-支付宝订单可通过 `POST /admin/settlements/orders/:id/review` 的 `HOLD_REFUND` 动作暂停履约。完成渠道退款后，在退款登记接口将支付宝退款请求号作为 `reference`，系统验签核对交易号、退款请求号、退款状态和金额。
+管理员可通过 `POST /admin/orders/:id/payment-query` 立即向支付宝查单，按验签后的交易状态补记到账、关单或退款提示。带有累计退款金额的渠道通知会把退款差额未登记完的订单留在待核对状态。
+
+支付宝订单可通过 `POST /admin/settlements/orders/:id/review` 的 `HOLD_REFUND` 动作暂停履约。完成渠道退款后，在退款登记接口将支付宝退款请求号作为 `reference`，系统验签核对交易号、退款请求号、退款状态和金额。退款取消或失败时，管理员核对渠道后提交 `RESUME_AFTER_REFUND`、`refundChecked: true` 和核对依据 `note`，服务端检查渠道状态及已知退款差额后恢复暂停前的订单状态。
 
 ## 运营 API
 

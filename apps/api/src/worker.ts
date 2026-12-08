@@ -2,8 +2,8 @@ import { Logger } from '@nestjs/common'
 import type { PaymentProvider, Prisma } from '../generated/prisma'
 import { amount, db, encryptDelivery, procurementBudget } from './store'
 import { upstream } from './upstream'
-import { alipay, queryAlipay } from './alipay'
-import { recordAlipay } from './payments'
+import { alipay, alipayPaidStatuses, alipayRefundTotal, queryAlipay } from './alipay'
+import { matchesAlipayTrade, recordAlipay } from './payments'
 
 const logger = new Logger('Procurement')
 
@@ -49,13 +49,12 @@ export async function runWorker(payment: { provider: PaymentProvider; merchantAp
                 if (payment.provider !== 'SANDBOX') {
                     if (!alipay || !order.payment) continue
                     const result = await queryAlipay(alipay, order.payment.id)
-                    if (result.code !== '10000' || result.out_trade_no !== order.payment.id || result.trade_no !== order.payment.reference ||
-                        (result.seller_id && result.seller_id !== alipay.merchantSellerId)) continue
-                    if (result.trade_status === 'TRADE_CLOSED') {
+                    if (!matchesAlipayTrade(alipay, order.payment.id, result) || result.trade_no !== order.payment.reference) continue
+                    if (result.trade_status === 'TRADE_CLOSED' || alipayRefundTotal(result.refund_fee)) {
                         await recordAlipay(alipay, result)
                         continue
                     }
-                    if (!['TRADE_SUCCESS', 'TRADE_FINISHED'].includes(String(result.trade_status)) ||
+                    if (!alipayPaidStatuses.has(String(result.trade_status)) ||
                         !amount(result.total_amount, 2, 16).eq(quote.total)) continue
                 }
                 // Persist the dispatch boundary before making a call that may debit the account.

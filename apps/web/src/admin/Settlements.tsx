@@ -32,7 +32,10 @@ export function Settlements({ chinese }: { chinese: boolean }) {
                 setView(null)
             }
         },
-        onSuccess: () => client.invalidateQueries({ queryKey: ['settlement-queue'] })
+        onSuccess: async (_, { path }) => {
+            await client.invalidateQueries({ queryKey: ['settlement-queue'] })
+            if (path === 'refunds') await client.invalidateQueries({ queryKey: ['orders'] })
+        }
     })
     function details(path: string) {
         return <button className="secondary-button" disabled={action.isPending} onClick={() => action.mutate({ path: path+'/details', body: {} })}>{tr('核对收款资料', 'Inspect payment details')}</button>
