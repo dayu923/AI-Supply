@@ -32,3 +32,9 @@ SUPER_ADMIN_EMAIL=admin@example.com
 3. 登录或刷新商城，确认账号菜单显示「后台管理」。
 
 如果页面提示已请求邮件，但邮箱里没收到，查看 Resend 的邮件记录和 API 日志。重点核对发件域名是否已验证、密钥是否允许该域名发信，以及 API 重启后是否加载了新配置。
+
+## Web 的 API 域名
+
+在 Vercel 的 **Web 项目**添加 `API_ORIGIN`，例如 `https://ai-supply-api.vercel.app`。只填协议和域名，必要时带端口。配置读取后会为 `/api/v1` 添加同域转发，路径由 Web 自动补上。保存后重新部署 Web。后端的 `SHOP_PUBLIC_URL` 仍填写 Web 地址。
+
+本地开发默认转发到 `http://127.0.0.1:3000`。需要换地址时，将 [Web 环境变量示例](../apps/web/.env.example) 复制为 `apps/web/.env.local`，修改 `API_ORIGIN` 后重启 Vite。
