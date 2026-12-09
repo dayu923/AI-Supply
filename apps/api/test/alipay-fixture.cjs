@@ -14,13 +14,17 @@ async function request(url, options) {
     const source = Object.keys(fields).sort().map(key => key + '=' + fields[key]).join('&')
     assert.ok(verify('RSA-SHA256', Buffer.from(source), process.env.ALIPAY_FIXTURE_MERCHANT_PUBLIC_KEY, Buffer.from(signature, 'base64')))
     assert.equal(fields.app_id, process.env.ALIPAY_APP_ID)
-    const { out_trade_no, out_request_no } = JSON.parse(fields.biz_content)
+    const { out_trade_no, out_request_no, refund_amount } = JSON.parse(fields.biz_content)
     const fixturePath = process.env.ALIPAY_FIXTURE_RESPONSES
     const fixture = existsSync(fixturePath) ? JSON.parse(readFileSync(fixturePath, 'utf8')) : {}
     const trade = fixture[out_trade_no]
     let result
     if (fields.method === 'alipay.trade.query') {
         result = trade ? { code: '10000', out_trade_no, ...trade } : { code: '40004', sub_code: 'ACQ.TRADE_NOT_EXIST' }
+    } else if (fields.method === 'alipay.trade.refund') {
+        assert.equal(out_request_no, trade.expectedRefundRequest)
+        assert.equal(refund_amount, trade.total_amount)
+        result = trade.rejectRefund ? { code: '40004' } : { code: '10000', out_trade_no, trade_no: trade.trade_no, fund_change: 'Y', refund_fee: refund_amount }
     } else if (fields.method === 'alipay.trade.fastpay.refund.query') {
         const refund = trade?.refunds?.[out_request_no]
         result = refund ? { code: '10000', refund_status: 'REFUND_SUCCESS', out_trade_no, out_request_no, ...refund } : { code: '40004' }

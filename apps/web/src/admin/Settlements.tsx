@@ -41,6 +41,16 @@ export function Settlements({ chinese }: { chinese: boolean }) {
         return <button className="secondary-button" disabled={action.isPending} onClick={() => action.mutate({ path: path+'/details', body: {} })}>{tr('核对收款资料', 'Inspect payment details')}</button>
     }
     const channelName = (channel: string | null) => channel === 'ALIPAY' ? tr('支付宝', 'Alipay') : channel === 'WECHAT' ? tr('微信', 'WeChat') : tr('历史收款方式', 'Previous payout method')
+    const errorMessages: Record<string, string> = {
+        'Insufficient settled payout balance': tr('退款冲减后可结算金额不足，无法批准这笔提现。', 'The settled balance is insufficient to approve this payout.'),
+        'Transfer amount does not match withdrawal': tr('登记金额与系统原始金额不符，请核对渠道凭证。', 'The entered amount does not match the original record. Check the provider receipt.'),
+        'Refund amount does not match the order': tr('登记金额与订单可退金额不符，请核对金额和件数。', 'The entered amount does not match the refundable order amount. Check the amount and units.'),
+        'Alipay has not confirmed this refund request': tr('支付宝尚未确认这个退款请求。请确认已在支付宝发起退款，并填写发起时使用的退款请求号。', 'Alipay has not confirmed this refund. Verify it was initiated and enter the request ID used to initiate it.'),
+        'Alipay refund does not match this payment': tr('该退款请求与当前支付单不一致，请核对原订单和退款请求号。', 'This refund does not match the payment. Check the order and refund request ID.'),
+        'Alipay refund amount does not match the entered amount': tr('登记金额与支付宝确认的退款金额不符，请核对后重试。', 'The entered amount differs from the refund confirmed by Alipay. Check the amount and retry.'),
+        'Alipay refund verification is unavailable': tr('暂时无法向支付宝核验退款，请稍后使用同一个退款请求号重试。', 'Alipay refund verification is temporarily unavailable. Retry with the same request ID.'),
+        'A paid order is required': tr('没有找到这笔已付款订单，请填写商城订单 ID。', 'No paid order was found. Enter the store order ID.')
+    }
     function record(event: FormEvent<HTMLFormElement>, path: string, status?: string, expectedStatus?: string) {
         event.preventDefault()
         const form = event.currentTarget
@@ -90,10 +100,7 @@ export function Settlements({ chinese }: { chinese: boolean }) {
             <form className="service-form" onSubmit={e => record(e,'refunds')}><input name="orderId" required placeholder={tr('原订单 ID','Order ID')}/><input name="reference" required placeholder={tr('退款请求号或模拟退款凭证号','Refund request ID or sandbox receipt')}/><input name="quantity" type="number" min="1" required placeholder={tr('整件退款数量','Refunded units')}/>
                 <input name="amount" required inputMode="decimal" aria-label={tr('渠道实际退款金额', 'Actual provider refund amount')} placeholder={tr('渠道实际退款金额', 'Actual provider refund amount')} />
                 <button disabled={action.isPending}>{tr('登记并冲减收益','Record refund and reverse earnings')}</button></form></section>
-        {action.isError && <p role="alert">{action.error instanceof ApiError && action.error.message === 'Insufficient settled payout balance'
-            ? tr('退款冲减后可结算金额不足，无法批准这笔提现。', 'The settled balance is insufficient to approve this payout.')
-            : action.error instanceof ApiError && ['Transfer amount does not match withdrawal', 'Refund amount does not match the order'].includes(action.error.message)
-                ? tr('登记金额与系统原始金额不符，请核对渠道凭证。', 'The entered amount does not match the original record. Check the provider receipt.')
-                : tr('操作失败，请刷新并核对状态','Request failed. Refresh and verify the status.')}</p>}
+        {action.isError && <p role="alert">{(action.error instanceof ApiError && errorMessages[action.error.message]) ||
+            tr('操作失败，请刷新并核对状态', 'Request failed. Refresh and verify the status.')}</p>}
         {action.isSuccess && !view && <p role="status">{tr('记录已更新','Record updated')}</p>}</div>
 }

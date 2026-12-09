@@ -32,7 +32,7 @@ import { Accounts, Finance, rewardTerms } from './settlement'
 import { SocialAccounts } from './social'
 import { runWorker } from './worker'
 import { mailConfigured, sendAccountLink } from './account-email'
-import { alipay, alipayCashier, alipayNotification, queryAlipay } from './alipay'
+import { alipay, alipayCashier, alipayNotification, alipayRefundRequestId, queryAlipay } from './alipay'
 import { alipayMerchant, lockPayment, matchesAlipayTrade, reconcileAlipay, recordAlipay, settlePayment } from './payments'
 
 // shortcut: rate counters are per instance, enforce shared limits at ingress before scaling out.
@@ -961,7 +961,7 @@ class Operations {
         await requireRole(cookie, 'SUPER_ADMIN')
         if (status && status !== 'EXCEPTIONS' && !Object.values(OrderStatus).includes(status)) throw new BadRequestException('Invalid order status')
         if (reference !== undefined && (typeof reference !== 'string' || reference.length > 128)) throw new BadRequestException('Invalid order reference')
-        return db.order.findMany({
+        const orders = await db.order.findMany({
             where: {
                 status: status && status !== 'EXCEPTIONS' ? status : undefined,
                 AND: [
@@ -977,6 +977,14 @@ class Operations {
                 quote: { select: { name: true, quantity: true, unitPrice: true, total: true, cost: true, currency: true, agentId: true, agentPricing: true } },
                 refunds: { select: { reference: true, amount: true, quantity: true } }
             }
+        })
+        const requestIds = new Set((await db.operationAudit.findMany({
+            where: { id: { in: orders.map(order => alipayRefundRequestId(order.id)) }, action: 'order.REQUEST_ALIPAY_REFUND' },
+            select: { id: true }
+        })).map(audit => audit.id))
+        return orders.map(order => {
+            const requestId = alipayRefundRequestId(order.id)
+            return { ...order, alipayRefundRequestId: requestIds.has(requestId) ? requestId : null }
         })
     }
 

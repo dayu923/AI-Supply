@@ -2,7 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Prisma, User, WithdrawalStatus } from '../generated/prisma'
 import { amount, conflict, db, decryptDelivery, encryptDelivery, input, requireRole, session, token, unique } from './store'
-import { alipay, alipayPaidStatuses, alipayRefundTotal, alipayTime, queryAlipay } from './alipay'
+import { alipay, alipayPaidStatuses, alipayRefundRequestId, alipayRefundTotal, alipayTime, queryAlipay } from './alipay'
 import { matchesAlipayTrade, recordAlipay } from './payments'
 
 type Tx = Prisma.TransactionClient
@@ -218,6 +218,54 @@ export class Finance {
         }
     }
 
+    @Post('orders/:id/alipay-refund')
+    async initiateAlipayRefund(@Headers('cookie') cookie: string, @Param('id') orderId: string, @Body() body: Record<string, unknown>) {
+        const admin = await requireRole(cookie, 'SUPER_ADMIN')
+        const note = input(body?.note, 1, 256).trim()
+        if (!note || body.confirmed !== true) throw new BadRequestException('Refund confirmation and reason are required')
+        if (!alipay) throw new ServiceUnavailableException('Alipay is unavailable')
+        const config = alipay
+        const requestId = alipayRefundRequestId(orderId)
+        const refund = await db.$transaction(async tx => {
+            await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
+            const order = await tx.order.findUnique({ where: { id: orderId }, include: { payment: true, refunds: { select: { reference: true } } } })
+            const payment = order?.payment
+            if (!order || !payment || !payment.reference || !payment.reportedAmount || payment.provider !== config.provider ||
+                payment.merchantAppId !== config.merchantAppId || payment.merchantSellerId !== config.merchantSellerId) {
+                throw new BadRequestException('A confirmed Alipay payment is required')
+            }
+            const intent = await tx.operationAudit.findUnique({ where: { id: requestId } })
+            if (order.status !== 'REVIEW' || order.reviewReason !== 'REFUND_PENDING' || payment.closedAt ||
+                payment.reportedRefundAmount?.gt(0) || order.refunds.length) {
+                throw new ConflictException('Pause fulfillment before requesting a full Alipay refund')
+            }
+            const refundAmount = payment.reportedAmount.toFixed(2)
+            const attemptedAt = Date.now()
+            if (intent) {
+                const details = intent.details as Prisma.JsonObject
+                if (typeof details.attemptedAt === 'number' && attemptedAt - details.attemptedAt < 3000) {
+                    throw new ConflictException('Wait before retrying this Alipay refund')
+                }
+                await tx.operationAudit.update({ where: { id: requestId }, data: { details: { ...details, attemptedAt } } })
+            } else {
+                await tx.operationAudit.create({ data: { id: requestId, operator: admin.id, action: 'order.REQUEST_ALIPAY_REFUND',
+                    details: { orderId, paymentId: payment.id, refundAmount, note, attemptedAt } } })
+            }
+            return { paymentId: payment.id, tradeNo: payment.reference, refundAmount }
+        })
+        const result = await config.sdk.exec('alipay.trade.refund', {
+            timestamp: alipayTime(new Date()), bizContent: {
+                out_trade_no: refund.paymentId, out_request_no: requestId, refund_amount: refund.refundAmount
+            }
+        }, { validateSign: true }).catch(() => { throw new ServiceUnavailableException('Alipay refund request result is unknown') })
+        if (result.code !== '10000') throw new ConflictException('Alipay has not accepted this refund request')
+        if (result.out_trade_no !== refund.paymentId || result.trade_no !== refund.tradeNo ||
+            (result.fund_change === 'Y' && !amount(result.refund_fee, 2, 16).eq(refund.refundAmount))) {
+            throw new ServiceUnavailableException('Alipay refund response does not match this payment')
+        }
+        return { requestId, amount: refund.refundAmount }
+    }
+
     @Post('refunds')
     async refund(@Headers('cookie') cookie: string, @Body() body: Record<string, unknown>) {
         const admin = await requireRole(cookie, 'SUPER_ADMIN')
@@ -235,9 +283,15 @@ export class Finance {
             const result = await alipay.sdk.exec('alipay.trade.fastpay.refund.query', {
                 timestamp: alipayTime(new Date()), bizContent: { out_trade_no: payment.id, out_request_no: reference }
             }, { validateSign: true }).catch(() => { throw new ServiceUnavailableException('Alipay refund verification is unavailable') })
-            if (result.code !== '10000' || result.refund_status !== 'REFUND_SUCCESS' || result.trade_no !== payment.reference ||
-                result.out_trade_no !== payment.id || result.out_request_no !== reference ||
-                !amount(result.refund_amount, 2, 16).eq(confirmedAmount)) conflict()
+            if (result.code !== '10000' || result.refund_status !== 'REFUND_SUCCESS') {
+                throw new ConflictException('Alipay has not confirmed this refund request')
+            }
+            if (result.trade_no !== payment.reference || result.out_trade_no !== payment.id || result.out_request_no !== reference) {
+                throw new ConflictException('Alipay refund does not match this payment')
+            }
+            if (!amount(result.refund_amount, 2, 16).eq(confirmedAmount)) {
+                throw new ConflictException('Alipay refund amount does not match the entered amount')
+            }
         }
         return db.$transaction(async tx => {
             await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`
@@ -323,6 +377,9 @@ export class Finance {
                 const { _sum } = await tx.orderRefund.aggregate({ where: { orderId }, _sum: { quantity: true, amount: true } })
                 const refunded = _sum.quantity ?? 0
                 if (action === 'RESUME_AFTER_REFUND') {
+                    if (await tx.operationAudit.findUnique({ where: { id: alipayRefundRequestId(orderId) }, select: { id: true } })) {
+                        throw new ConflictException('An Alipay refund request exists for this order')
+                    }
                     const currentHold = await latestRefundHold(tx, orderId)
                     if (order.reviewReason !== 'REFUND_PENDING' || order.payment.closedAt || !refundHold || currentHold?.id !== refundHold.id ||
                         order.payment.reportedRefundAmount?.gt(_sum.amount ?? zero)) conflict()

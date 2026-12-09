@@ -58,6 +58,8 @@ export type Alipay = NonNullable<ReturnType<typeof loadAlipay>>
 
 export const alipay = loadAlipay()
 
+export const alipayRefundRequestId = (orderId: string) => 'refund-' + orderId
+
 export const alipayPaidStatuses = new Set(['TRADE_SUCCESS', 'TRADE_FINISHED'])
 
 export function alipayRefundTotal(value: unknown) {

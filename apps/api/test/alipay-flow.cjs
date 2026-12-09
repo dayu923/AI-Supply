@@ -214,6 +214,38 @@ async function main() {
         assert.equal(await db.earning.count({ where: { orderId: unknown.order.id } }), 0)
         await notify(unknown.payment)
         assert.equal((await db.order.findUniqueOrThrow({ where: { id: unknown.order.id } })).status, 'PAID')
+        const fullRefund = 'admin/settlements/orders/' + unknown.order.id + '/alipay-refund'
+        const fullRefundReview = 'admin/settlements/orders/' + unknown.order.id + '/review'
+        const fullRefundBody = { note: 'Refund sandbox order', confirmed: true }
+        const expectedRequestId = 'refund-' + unknown.order.id
+        const expectedRefundAmount = unknown.payment.total
+        fixtures[unknown.payment.id] = {
+            ...paid, total_amount: expectedRefundAmount, trade_no: 'TRADE' + unknown.payment.id,
+            expectedRefundRequest: expectedRequestId, rejectRefund: true
+        }
+        updateFixtures()
+        await api(fullRefund, buyer.cookie, fullRefundBody, {}, 403)
+        await api(fullRefund, admin.cookie, fullRefundBody, {}, 409)
+        await api(fullRefundReview, admin.cookie, { action: 'HOLD_REFUND', note: 'Prepare full refund' })
+        await api(fullRefund, admin.cookie, { ...fullRefundBody, confirmed: false }, {}, 400)
+        await api(fullRefund, admin.cookie, fullRefundBody, {}, 409)
+        await api(fullRefundReview, admin.cookie, resume, {}, 409)
+        fixtures[unknown.payment.id].rejectRefund = false
+        fixtures[unknown.payment.id].refunds = {
+            [expectedRequestId]: { trade_no: 'TRADE' + unknown.payment.id, refund_amount: expectedRefundAmount }
+        }
+        updateFixtures()
+        const earlyRetry = await api(fullRefund, admin.cookie, fullRefundBody, {}, 409)
+        assert.equal(earlyRetry.message, 'Wait before retrying this Alipay refund')
+        await delay(3000)
+        assert.deepEqual(await api(fullRefund, admin.cookie, fullRefundBody), { requestId: expectedRequestId, amount: expectedRefundAmount })
+        assert.equal(await db.operationAudit.count({ where: { id: expectedRequestId } }), 1)
+        assert.equal((await api('admin/orders?reference=' + unknown.order.id, admin.cookie))[0].alipayRefundRequestId, expectedRequestId)
+        assert.equal((await api('orders/' + unknown.order.id, buyer.cookie)).status, 'REVIEW')
+        await api('admin/settlements/refunds', admin.cookie, {
+            orderId: unknown.order.id, reference: expectedRequestId, quantity: 1, amount: expectedRefundAmount
+        })
+        assert.equal((await api('orders/' + unknown.order.id, buyer.cookie)).status, 'REFUNDED')
 
         const limited = await user('CUSTOMER')
         const orders = []

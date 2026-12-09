@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { request } from '../lib/api'
+import { ApiError, request } from '../lib/api'
 import { Card } from '@dayu/ui'
 import { Button, Input, InputNumber, Modal, Select, Switch, Tag } from 'antd'
 
@@ -26,6 +26,7 @@ type Order = {
     procurementDispatchedAt: string | null
     procurementNeedsReview: boolean
     reviewReason: string | null
+    alipayRefundRequestId?: string | null
     createdAt: string
     quote: { name: string; cost: string; total: string; currency: string; quantity: number; agentId: string | null; agentPricing: boolean }
     refunds: { reference: string; amount: string; quantity: number }[]
@@ -175,10 +176,16 @@ function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean
     const unresolved = order.status === 'REVIEW'
     const refundHold = ['REFUND_PENDING', 'CHANNEL_REFUND'].includes(order.reviewReason ?? '')
     const remaining = order.quote.quantity - refundQuantity
+    const refundAmount = order.payment?.reportedAmount
     const options = [
         ...(order.payment?.provider !== 'SANDBOX' && !refundHold && ['PAID', 'RECONCILING', 'REVIEW', 'DELIVERED'].includes(order.status)
             ? [{ value: 'HOLD_REFUND', label: tr('暂停履约，准备退款', 'Pause fulfillment for refund') }] : []),
-        ...(unresolved && order.reviewReason === 'REFUND_PENDING' && !order.payment?.closedAt
+        ...(unresolved && order.reviewReason === 'REFUND_PENDING' && !order.payment?.closedAt && refundAmount && !refundQuantity &&
+            !Number(order.payment?.reportedRefundAmount ?? 0)
+            ? [{ value: 'REQUEST_ALIPAY_REFUND', label: order.alipayRefundRequestId
+                ? tr('重试同一笔支付宝退款', 'Retry the same Alipay refund')
+                : tr('发起支付宝整单退款', 'Request a full Alipay refund') }] : []),
+        ...(unresolved && order.reviewReason === 'REFUND_PENDING' && !order.payment?.closedAt && !order.alipayRefundRequestId
             ? [{ value: 'RESUME_AFTER_REFUND', label: tr('取消退款暂停，恢复原订单状态', 'Cancel refund hold and restore previous order status') }] : []),
         ...(unresolved && !refundQuantity && ['PRODUCT_CHANGED', 'COST_LIMIT'].includes(order.reviewReason ?? '')
             ? [{ value: 'RETRY', label: tr('重新检查并采购', 'Recheck and retry purchase') }] : []),
@@ -191,19 +198,25 @@ function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean
             ? [{ value: 'CONFIRM_COST', label: tr('核对并确认采购实扣', 'Confirm reconciled supplier debit') }] : [])
     ]
     const save = useMutation({
-        mutationFn: (body: object) => request('/admin/settlements/orders/' + order.id + '/review', body),
-        onSuccess: async () => { await client.invalidateQueries({ queryKey: ['orders'] }); close() }
+        mutationFn: (body: { action: string }) => body.action === 'REQUEST_ALIPAY_REFUND'
+            ? request<{ requestId: string; amount: string }>('/admin/settlements/orders/' + order.id + '/alipay-refund', body)
+            : request<null>('/admin/settlements/orders/' + order.id + '/review', body).then(() => null),
+        onSettled: () => client.invalidateQueries({ queryKey: ['orders'] }),
+        onSuccess: result => { if (!result) close() }
     })
     return <Modal open title={tr('处理订单异常', 'Resolve order exception')} footer={null} onCancel={() => { if (!save.isPending) close() }}>
         <p>{order.id}</p>
         <form className="service-form" onSubmit={event => {
             event.preventDefault()
             const fields = new FormData(event.currentTarget)
-            if (action && !save.isPending) save.mutate({ ...Object.fromEntries(fields), action,
-                quantity: action === 'CONFIRM_DELIVERY' ? remaining : undefined, refundChecked: fields.has('refundChecked') })
+            if (action && !save.isPending) {
+                const body = { ...Object.fromEntries(fields), action, confirmed: fields.has('refundConfirmed'),
+                    quantity: action === 'CONFIRM_DELIVERY' ? remaining : undefined, refundChecked: fields.has('refundChecked') }
+                save.mutate(body)
+            }
         }}>
             <label>{tr('处理方式', 'Resolution')}
-                <select required value={action} onChange={event => setAction(event.target.value)}>
+                <select required value={action} onChange={event => { setAction(event.target.value); save.reset() }}>
                     <option value="">{tr('请选择', 'Select an action')}</option>
                     {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
@@ -218,12 +231,99 @@ function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean
                 <input type="checkbox" name="refundChecked" required />
                 {tr('我已在支付宝确认没有在途退款或未登记的成功退款。', 'I verified in Alipay that no refund is pending or missing from the order records.')}
             </label>}
+            {action === 'REQUEST_ALIPAY_REFUND' && <label>
+                <input type="checkbox" name="refundConfirmed" required />
+                {tr('确认将此订单实付金额原路退回', 'Confirm an original-route refund of the full payment')} · {order.quote.currency} {Number(refundAmount).toFixed(2)}
+            </label>}
             <label>{tr('核对依据或处理原因', 'Reconciliation evidence or reason')}
-                <textarea name="note" required maxLength={500} />
+                <textarea name="note" required maxLength={action === 'REQUEST_ALIPAY_REFUND' ? 256 : 500} />
             </label>
-            {save.isError && <p role="alert">{tr('处理失败，请核对当前订单。', 'Update failed. Check the current order.')}</p>}
-            <Button htmlType="submit" type="primary" disabled={!action} loading={save.isPending}>{tr('提交处理', 'Submit resolution')}</Button>
+            {(save.data?.requestId || order.alipayRefundRequestId) && <p role="status">
+                {save.data && <>{tr('支付宝已受理。确认退款后，请到收益结算登记。', 'Alipay accepted the request. Record it in Settlements once confirmed.')}<br /></>}
+                {tr('退款请求号', 'Refund request ID')} · {save.data?.requestId ?? order.alipayRefundRequestId}
+            </p>}
+            {save.isError && <p role="alert">{action === 'REQUEST_ALIPAY_REFUND'
+                ? save.error.message === 'Wait before retrying this Alipay refund'
+                    ? tr('请至少等待 3 秒再重试。', 'Wait at least 3 seconds before retrying.')
+                    : tr('本次退款未确认，请核对支付宝结果或重试同一笔退款。', 'The refund is unconfirmed. Check Alipay or retry the same refund.')
+                : tr('处理失败，请核对当前订单。', 'Update failed. Check the current order.')}</p>}
+            <Button htmlType="submit" type="primary" disabled={!action || Boolean(save.data)} loading={save.isPending}>
+                {action === 'REQUEST_ALIPAY_REFUND' ? tr('提交退款请求', 'Submit refund request') : tr('提交处理', 'Submit resolution')}
+            </Button>
         </form>
+    </Modal>
+}
+
+function OrderReferences({ order, chinese, close }: { order: Order; chinese: boolean; close: () => void }) {
+    const tr = (zh: string, en: string) => chinese ? zh : en
+    const client = useQueryClient()
+    const paymentQuery = useMutation({
+        mutationFn: (orderId: string) => request<{ tradeStatus: string }>('/admin/orders/' + orderId + '/payment-query', {}),
+        onSuccess: () => client.invalidateQueries({ queryKey: ['orders'] })
+    })
+    const tradeStatuses: Record<string, string> = {
+        NOT_FOUND: tr('支付宝还未创建这笔交易', 'Alipay has no matching trade'),
+        WAIT_BUYER_PAY: tr('支付宝待付款', 'Alipay is awaiting payment'),
+        TRADE_SUCCESS: tr('支付宝付款成功', 'Alipay payment succeeded'),
+        TRADE_FINISHED: tr('支付宝交易完成', 'Alipay trade finished'),
+        TRADE_CLOSED: tr('支付宝交易已关闭', 'Alipay trade closed')
+    }
+    const payment = order.payment
+    const money = (value?: string | null) => value == null ? '—' : order.quote.currency + ' ' + Number(value).toFixed(2)
+    const date = (value?: string | null) => value ? new Date(value).toLocaleString(chinese ? 'zh-CN' : 'en') : '—'
+    const error = paymentQuery.error
+    const errorMessage = error instanceof ApiError && error.code === 404
+        ? tr('查询接口或这笔支付单不可用，请检查 API 版本与支付宝环境。', 'The query endpoint or payment is unavailable. Check the API version and Alipay environment.')
+        : error instanceof ApiError && error.code === 503
+            ? tr('支付宝交易校验暂不可用，请稍后重试。', 'Alipay trade verification is unavailable. Try again shortly.')
+            : tr('支付宝查单失败', 'Alipay query failed') + (error ? ' · ' + error.message : '')
+    return <Modal open title={tr('订单流水详情', 'Order transaction details')} width={680}
+        onCancel={close} footer={<Button onClick={close}>{tr('关闭', 'Close')}</Button>}>
+        <div className="order-reference-body">
+            <section>
+                <h3>{tr('订单与付款', 'Order and payment')}</h3>
+                <dl className="admin-references">
+                    <dt>{tr('商品', 'Product')}</dt><dd>{order.quote.name} × {order.quote.quantity}</dd>
+                    <dt>{tr('商城订单号', 'Store order ID')}</dt><dd>{order.id}</dd>
+                    <dt>{tr('订单金额', 'Order total')}</dt><dd>{money(order.quote.total)}</dd>
+                    <dt>{tr('渠道', 'Payment channel')}</dt><dd>{payment ? {
+                        ALIPAY: tr('支付宝', 'Alipay'), ALIPAY_SANDBOX: tr('支付宝沙箱', 'Alipay sandbox'), SANDBOX: tr('本地模拟支付', 'Local payment simulator')
+                    }[payment.provider] ?? payment.provider : '—'}</dd>
+                    <dt>{tr('支付单号', 'Payment ID')}</dt><dd>{payment?.id ?? '—'}</dd>
+                    <dt>{tr('渠道交易号', 'Provider trade number')}</dt><dd>{payment?.reference ?? '—'}</dd>
+                    <dt>{tr('渠道交易金额', 'Provider-reported total')}</dt><dd>{money(payment?.reportedAmount)}</dd>
+                    <dt>{tr('到账时间', 'Paid at')}</dt><dd>{date(payment?.paidAt)}</dd>
+                    {payment?.closedAt && <><dt>{tr('关闭时间', 'Closed at')}</dt><dd>{date(payment.closedAt)}</dd></>}
+                </dl>
+                {payment && payment.provider !== 'SANDBOX' && <div className="order-query-actions">
+                    <Button type="primary" loading={paymentQuery.isPending} onClick={() => paymentQuery.mutate(order.id)}>
+                        {tr('支付宝查单', 'Query Alipay')}
+                    </Button>
+                    {paymentQuery.isSuccess && <span role="status">{tradeStatuses[paymentQuery.data.tradeStatus] ?? paymentQuery.data.tradeStatus}</span>}
+                    {error && <span className="admin-editor-error" role="alert">{errorMessage}</span>}
+                </div>}
+            </section>
+            <section>
+                <h3>{tr('采购流水', 'Supplier transaction')}</h3>
+                <dl className="admin-references">
+                    <dt>{tr('采购请求号', 'Supplier request ID')}</dt><dd>{order.requestNo}</dd>
+                    <dt>{tr('上游单号', 'Supplier trade number')}</dt><dd>{order.tradeNo ?? '—'}</dd>
+                    <dt>{tr('采购报价', 'Supplier quote')}</dt><dd>{money(order.quote.cost)}</dd>
+                    <dt>{tr('采购实扣', 'Supplier debit')}</dt><dd>{money(order.procurementAmount)}</dd>
+                </dl>
+            </section>
+            <section>
+                <h3>{tr('退款流水', 'Refund transactions')}</h3>
+                {order.alipayRefundRequestId && <p>{tr('支付宝退款请求号', 'Alipay refund request ID')} · {order.alipayRefundRequestId}</p>}
+                {payment?.reportedRefundAmount && <p>{tr('支付宝累计退款', 'Alipay cumulative refund')} · {money(payment.reportedRefundAmount)}</p>}
+                {order.refunds.length ? <dl className="admin-references">
+                    {order.refunds.map(refund => <Fragment key={refund.reference}>
+                        <dt>{tr('退款请求号', 'Refund request ID')}</dt><dd>{refund.reference}</dd>
+                        <dt>{tr('退款金额与件数', 'Refund amount and units')}</dt><dd>{money(refund.amount)} · {refund.quantity} {tr('件', 'units')}</dd>
+                    </Fragment>)}
+                </dl> : <p>{tr('暂无退款登记', 'No recorded refunds')}</p>}
+            </section>
+        </div>
     </Modal>
 }
 
@@ -232,6 +332,7 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
     const [showAudit, setShowAudit] = useState(false)
     const [category, setCategory] = useState<number>()
     const [editing, setEditing] = useState<Product>()
+    const [referenceId, setReferenceId] = useState<string>()
     const [reviewing, setReviewing] = useState<Order>()
     const [orderStatus, setOrderStatus] = useState('')
     const client = useQueryClient()
@@ -275,17 +376,7 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
         mutationFn: () => request('/admin/catalog/sync', {}),
         onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: ['products'] }), client.invalidateQueries({ queryKey: ['audit'] })])
     })
-    const paymentQuery = useMutation({
-        mutationFn: (orderId: string) => request<{ tradeStatus: string }>('/admin/orders/' + orderId + '/payment-query', {}),
-        onSuccess: () => client.invalidateQueries({ queryKey: ['orders'] })
-    })
-    const tradeStatuses: Record<string, string> = {
-        NOT_FOUND: tr('支付宝还未创建这笔交易', 'Alipay has no matching trade'),
-        WAIT_BUYER_PAY: tr('支付宝待付款', 'Alipay is awaiting payment'),
-        TRADE_SUCCESS: tr('支付宝付款成功', 'Alipay payment succeeded'),
-        TRADE_FINISHED: tr('支付宝交易完成', 'Alipay trade finished'),
-        TRADE_CLOSED: tr('支付宝交易已关闭', 'Alipay trade closed')
-    }
+    const referenceOrder = orders.data?.find(order => order.id === referenceId)
     const result = { products: catalog, orders, settings: balance }[page]
     const categories = [...new Map(catalog.data?.map((product) => [product.categoryId, product.categoryName])).entries()]
     const products = catalog.data?.filter((product) => category === undefined || product.categoryId === category)
@@ -293,7 +384,7 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
     return (
         <Card className="operations">
             <div className="operations-toolbar">
-                <Button onClick={() => void result.refetch()}>{tr('刷新', 'Refresh')}</Button>
+                {page !== 'orders' && <Button onClick={() => void result.refetch()}>{tr('刷新', 'Refresh')}</Button>}
                 {page === 'products' && (
                     <Button type="primary" disabled={action.isPending} onClick={() => action.mutate()}>
                         {tr('同步上游商品', 'Sync upstream catalog')}
@@ -315,7 +406,7 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                     </Button>
                 )}
                 {page === 'orders' && (
-                    <form
+                    <form className="order-filters"
                         onSubmit={(event) => {
                             event.preventDefault()
                             const form = new FormData(event.currentTarget)
@@ -339,7 +430,8 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                 ...Object.entries(states).map(([value, label]) => ({ value, label }))
                             ]}
                         />
-                        <Button htmlType="submit">{tr('查询', 'Search')}</Button>
+                        <Button type="primary" htmlType="submit">{tr('查询', 'Search')}</Button>
+                        <Button onClick={() => void orders.refetch()}>{tr('刷新', 'Refresh')}</Button>
                     </form>
                 )}
             </div>
@@ -407,7 +499,8 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                 <p>{tr('没有商品，请先同步上游。', 'Sync the upstream catalog to import products.')}</p>
             )}
             {page === 'orders' && orders.data?.length === 0 && <p>{tr('没有匹配的订单。', 'No matching orders.')}</p>}
-            {page === 'orders' && reviewing && <OrderReview key={reviewing.id} order={reviewing} chinese={chinese} close={() => setReviewing(undefined)} />}
+            {page === 'orders' && referenceOrder && <OrderReferences key={referenceOrder.id} order={referenceOrder} chinese={chinese} close={() => setReferenceId(undefined)} />}
+            {page === 'orders' && reviewing && <OrderReview key={reviewing.id} order={orders.data?.find(order => order.id === reviewing.id) ?? reviewing} chinese={chinese} close={() => setReviewing(undefined)} />}
             {page === 'orders' && Boolean(orders.data?.length) && (
                 <div className="admin-table-scroll" role="region" aria-label={tr('订单表格', 'Order table')} tabIndex={0}>
                     <table className="admin-table">
@@ -418,7 +511,7 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                 <th scope="col">{tr('下单时间', 'Ordered at')}</th>
                                 <th scope="col">{tr('零售金额', 'Retail total')}</th>
                                 <th scope="col">{tr('采购报价 / 实扣', 'Quoted / actual cost')}</th>
-                                <th scope="col">{tr('流水', 'References')}</th>
+                                <th scope="col">{tr('操作', 'Actions')}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -440,53 +533,20 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                         <time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleString(chinese ? 'zh-CN' : 'en')}</time>
                                     </td>
                                     <td className="admin-amount money">
-                                        {order.quote.currency} {order.quote.total}
+                                        {order.quote.currency} {Number(order.quote.total).toFixed(2)}
                                     </td>
                                     <td className="admin-amount">
                                         <span className="money">{order.quote.cost}</span> / <span className="money">{order.procurementAmount ?? '—'}</span>
                                         {order.procurementNeedsReview && <small>{order.procurementAmount ? tr('采购实扣超额', 'Supplier debit over budget') : tr('采购实扣待核对', 'Supplier debit unconfirmed')}</small>}
                                     </td>
                                     <td>
-                                        <details>
-                                            <summary>{tr('查看', 'View')}</summary>
-                                            <dl className="admin-references">
-                                                <dt>{tr('支付单', 'Payment ID')}</dt>
-                                                <dd>{order.payment?.id ?? '—'}</dd>
-                                                <dt>{tr('支付流水', 'Payment reference')}</dt>
-                                                <dd>{order.payment?.reference ?? '—'}</dd>
-                                                {order.payment?.reportedAmount && <Fragment>
-                                                    <dt>{tr('渠道交易金额', 'Provider-reported total')}</dt>
-                                                    <dd>{order.quote.currency} {order.payment.reportedAmount}</dd>
-                                                </Fragment>}
-                                                {order.payment?.reportedRefundAmount && <Fragment>
-                                                    <dt>{tr('支付宝累计退款', 'Alipay cumulative refund')}</dt>
-                                                    <dd>{order.quote.currency} {order.payment.reportedRefundAmount}</dd>
-                                                </Fragment>}
-                                                <dt>{tr('采购请求', 'Procurement request')}</dt>
-                                                <dd>{order.requestNo}</dd>
-                                                <dt>{tr('上游单号', 'Upstream trade')}</dt>
-                                                <dd>{order.tradeNo ?? '—'}</dd>
-                                                {order.refunds.map(refund => <Fragment key={refund.reference}>
-                                                    <dt>{tr('退款流水', 'Refund reference')} · {refund.reference}</dt>
-                                                    <dd>{order.quote.currency} {refund.amount} · {refund.quantity} {tr('件', 'units')}</dd>
-                                                </Fragment>)}
-                                            </dl>
-                                        </details>
-                                        {order.payment && order.payment.provider !== 'SANDBOX' && <>
-                                            <Button size="small" disabled={paymentQuery.isPending} onClick={() => paymentQuery.mutate(order.id)}>
-                                                {tr('支付宝查单', 'Query Alipay')}
-                                            </Button>
-                                            {paymentQuery.variables === order.id && paymentQuery.isSuccess && <small role="status">
-                                                {tradeStatuses[paymentQuery.data.tradeStatus]}
-                                            </small>}
-                                            {paymentQuery.variables === order.id && paymentQuery.isError && <small role="alert">
-                                                {tr('支付宝查单失败，请重试。', 'Could not query Alipay. Try again.')}
-                                            </small>}
-                                        </>}
+                                        <div className="admin-row-actions">
+                                            <Button size="small" onClick={() => setReferenceId(order.id)}>{tr('查看流水', 'View references')}</Button>
                                         {(order.payment?.paidAt || order.payment?.reportedAmount) && (order.status === 'REVIEW' ||
                                             (order.payment.provider !== 'SANDBOX' && ['PAID', 'RECONCILING', 'DELIVERED'].includes(order.status)) ||
                                             (order.procurementNeedsReview && ['DELIVERED', 'REFUNDED'].includes(order.status))) &&
-                                            <Button size="small" onClick={() => setReviewing(order)}>{tr('处理异常', 'Resolve exception')}</Button>}
+                                            <Button size="small" onClick={() => setReviewing(order)}>{tr('处理订单', 'Manage order')}</Button>}
+                                        </div>
                                     </td>
                                 </tr>
                             ))}
