@@ -301,7 +301,7 @@ function ProductDetails({ session, preview }: { session: ReturnType<typeof useSe
                             const text = event.target.value
                             setReview(current => current && { ...current, text })
                         }} />
-                    <div className="purchase-review-actions">
+                    <div className="purchase-review-actions button-pair">
                         <button type="button" className="secondary-button" onClick={closeReview}>{zh ? '取消' : 'Cancel'}</button>
                         <button type="submit" className="button-primary" disabled={!canSubmit}>{zh ? '提交订单' : 'Submit order'}</button>
                     </div>

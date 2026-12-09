@@ -77,7 +77,7 @@ function PasswordButton({ tr }: { tr: Translate }) {
                 {mismatch ? <p role="alert">{tr('两次输入的新密码不一致。', 'New passwords do not match.')}</p>
                     : action.isError && <p role="alert">{action.error instanceof ApiError && action.error.code === 403
                         ? tr('当前密码不正确。', 'Current password is incorrect.') : tr('修改失败，请重试。', 'Could not change password. Try again.')}</p>}
-                <div className="account-dialog-actions">
+                <div className="account-dialog-actions button-pair">
                     <button className="secondary-button" type="button" disabled={action.isPending} onClick={() => dialog.current?.close()}>{tr('取消', 'Cancel')}</button>
                     <button type="submit" className="button-primary" disabled={action.isPending}>{tr('保存并重新登录', 'Save and sign in again')}</button>
                 </div>
@@ -281,7 +281,7 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
         <section className="surface-card account-card account-wide">
             <div className="account-heading">
                 <h2>{tr('账户设置', 'Account settings')}</h2>
-                <div className="account-actions"><PasswordButton tr={tr} />
+                <div className="account-actions button-pair"><PasswordButton tr={tr} />
                     <button className="secondary-button" disabled={logout.isPending} onClick={() => logout.mutate()}>{tr('退出登录', 'Sign out')}</button></div>
             </div>
             <div className="account-settings-row">

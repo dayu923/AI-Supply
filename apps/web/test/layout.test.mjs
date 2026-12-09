@@ -103,7 +103,7 @@ test('home and service pages share one shell with an active route link', async (
         assert.match(home, /商品目录/)
         assert.match(home, /今日推荐/)
         assert.doesNotMatch(home, /type="search"/)
-        assert.match(catalog, /<h1 id="catalog-title">商品目录<\/h1>/)
+        assert.match(catalog, /<h1 class="sr-only" id="catalog-title">商品目录<\/h1>/)
         assert.match(catalog, /<a[^>]*aria-current="page"[^>]*href="\/catalog"/)
         assert.match(catalog, /type="search"/)
         assert.match(openingProduct, /<h1>订阅商品<\/h1>/)

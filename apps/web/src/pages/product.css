@@ -21,7 +21,7 @@
     overflow: hidden;
     aspect-ratio: 3 / 2;
     border: 1px solid #ffffffa8;
-    border-radius: 20px;
+    border-radius: var(--radius-panel);
     background: radial-gradient(ellipse at 35% 20%, #f2f6ff, transparent 68%), linear-gradient(135deg, #ecf5ff, #e7ddff);
     box-shadow: 0 14px 30px -22px #384e854d;
 }
@@ -37,7 +37,7 @@
     height: min(68%, 190px);
     object-fit: contain;
     background: #f1f4fb;
-    border-radius: 15px;
+    border-radius: var(--radius-control);
 }
 .product-art-cover img {
     position: absolute;
@@ -136,7 +136,7 @@
     grid-template-columns: 36px 40px 36px;
     min-height: 48px;
     border: 1px solid #d9e3ef;
-    border-radius: 13px;
+    border-radius: var(--radius-control);
     background: #fff;
     color: var(--color-ink);
 }
@@ -171,18 +171,6 @@
     width: 17px;
     height: 17px;
 }
-.product-order :is(.button-primary, .secondary-button) {
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    gap: 7px;
-    min-height: 48px;
-    text-align: center;
-}
-.product-order .button-primary svg {
-    width: 17px;
-    height: 17px;
-}
 .product-description-link {
     display: inline-flex;
     align-items: center;
@@ -204,7 +192,7 @@
     margin-top: 4px;
     padding: 14px;
     border: 1px solid #dce9fa;
-    border-radius: 15px;
+    border-radius: var(--radius-control);
     background: #eef5ff;
 }
 .product-quote > div {
@@ -275,7 +263,7 @@
     margin-block: 12px 16px;
     padding: 10px 13px;
     border-inline-start: 3px solid var(--copy-tone);
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     background: var(--copy-tint);
 }
 .product-description-copy .copy-callout > :last-child {
@@ -304,7 +292,7 @@
     overflow-x: auto;
     margin: 12px 0 22px;
     border: 1px solid #dee7f2;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
 }
 .product-table-scroll table {
     width: 100%;
@@ -342,7 +330,7 @@
     }
     .product-art {
         aspect-ratio: 16 / 9;
-        border-radius: 15px;
+        border-radius: var(--radius-control);
     }
     .product-summary {
         gap: 15px;
@@ -371,7 +359,7 @@
 .purchase-dialog h2 { font-size: 20px; font-weight: 750; }
 .purchase-dialog details { margin-top: 10px; }
 .purchase-dialog summary { cursor: pointer; color: var(--color-primary-dark); }
-.purchase-review-total, .purchase-review-actions {
+.purchase-review-total {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -384,8 +372,4 @@
     border-bottom: 1px solid var(--color-line);
 }
 .purchase-dialog .service-form { gap: 8px; }
-.purchase-review-actions { justify-content: end; margin-top: 8px; }
-.purchase-review-actions :is(.button-primary, .secondary-button) {
-    min-height: var(--control-height);
-    padding-block: 8px;
-}
+.purchase-review-actions { justify-self: end; margin-top: 8px; }

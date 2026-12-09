@@ -13,7 +13,7 @@
 }
 .account-wide { grid-column: 1 / -1; }
 .site-shell .account-wallet.surface-card {
-    background: color-mix(in srgb, var(--lg-fill-strong) 72%, var(--color-primary-soft));
+    background: color-mix(in srgb, var(--surface-strong) 72%, var(--color-primary-soft));
 }
 .account-center h2 {
     display: flex;
@@ -31,7 +31,7 @@
     line-height: 1.2;
     overflow-wrap: anywhere;
 }
-.account-heading, .account-actions, .account-inline, .account-settings-row {
+.account-heading, .account-inline, .account-settings-row {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -45,7 +45,7 @@
     font-size: 13px;
     font-weight: 600;
 }
-.account-verified { color: #14754e; }
+.account-verified { color: var(--color-success); }
 .account-muted, .account-center small { color: var(--color-muted); font-size: 13px; }
 .account-stats {
     display: grid;
@@ -57,20 +57,14 @@
 .account-wallet .account-stats { padding-top: 14px; border-top: 1px solid var(--color-line); }
 .account-withdraw-note, .account-wallet .account-inline { margin-top: 14px; }
 
-.account-center :is(.button-primary, .secondary-button) {
-    min-height: var(--control-height);
-    padding-block: 8px;
-    justify-content: center;
-    font-size: var(--text-label);
-}
 .account-center .service-input { min-width: 0; }
 .account-inline .service-input { width: min(100%, 180px); }
-.account-center a { color: var(--color-primary-dark); }
+.account-center a:not(.button-primary) { color: var(--color-primary-dark); }
 .account-upload:has(:focus-visible), .account-methods label:has(:focus-visible) {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
 }
-.account-center [role=alert] { color: #ad2638; }
+.account-center [role=alert] { color: var(--color-danger); }
 .account-center [role=status], .account-center [role=alert] { margin-top: 8px; font-size: 13px; }
 
 .account-payout-form { display: grid; gap: 12px; }
@@ -84,8 +78,8 @@
     min-height: var(--control-height);
     padding: 8px 14px;
     border: 1px solid var(--color-line);
-    border-radius: 12px;
-    background: var(--lg-fill-strong);
+    border-radius: var(--radius-control);
+    background: var(--surface-strong);
     cursor: pointer;
 }
 .account-methods label:has(:checked) { background: var(--color-primary-soft); border-color: var(--color-primary); color: var(--color-primary-dark); font-weight: 650; }
@@ -98,7 +92,7 @@
     min-height: 70px;
     padding: 10px 13px;
     border: 1px dashed color-mix(in srgb, var(--color-primary) 28%, var(--color-line));
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: var(--color-page);
     color: var(--color-primary-dark);
     cursor: pointer;
@@ -167,16 +161,16 @@
     max-height: calc(100dvh - 32px);
     overflow: auto;
     border: 1px solid var(--color-line);
-    border-radius: 24px;
+    border-radius: var(--radius-panel);
     padding: 22px;
-    background: var(--lg-chrome-solid);
+    background: var(--surface-popover);
     color: var(--color-ink);
-    box-shadow: var(--lg-shadow-float);
+    box-shadow: var(--shadow-float);
 }
 .account-dialog::backdrop { background: #13254670; }
 .account-dialog form { display: grid; gap: 13px; }
 .account-dialog label { display: grid; gap: 5px; font-size: var(--text-label); color: var(--color-ink); }
-.account-dialog-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.account-dialog-actions { justify-self: end; margin-top: 6px; }
 .account-center .account-close { min-width: var(--control-height); padding-inline: 0; }
 
 @media (max-width: 700px) {

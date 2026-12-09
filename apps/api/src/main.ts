@@ -26,7 +26,7 @@ import { NestFactory } from '@nestjs/core'
 import { OrderStatus, Payment, PaymentProvider, Prisma, User } from '../generated/prisma'
 import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
-import { amount, compare, conflict, db, decryptDelivery, derive, digest, encryptDelivery, input, procurementBudget, requireRole, session, token, unique, verifyPassword } from './store'
+import { amount, compare, conflict, db, decryptDelivery, derive, digest, effectiveRole, encryptDelivery, input, procurementBudget, requireRole, session, token, unique, verifyPassword } from './store'
 import { upstream } from './upstream'
 import { Accounts, Finance, rewardTerms } from './settlement'
 import { SocialAccounts } from './social'
@@ -291,7 +291,7 @@ class Auth {
             await tx.session.create({ data: { tokenHash: digest(secret), userId: user.id, expiresAt: new Date(Date.now() + sessionAge * 1000) } })
         })
         res.setHeader('Set-Cookie', `dayu_session=${secret}; Max-Age=${sessionAge}; ${cookieFlags()}`)
-        return { id: user.id, email: user.email, role: user.role }
+        return { id: user.id, email: user.email, role: effectiveRole(user) }
     }
 
     /** 通过会话 Cookie 读取当前登录用户的 ID 和邮箱。 */
@@ -1005,7 +1005,8 @@ class Operations {
     @Get('accounts')
     async account(@Headers('cookie') cookie: string, @Query('email') email: string) {
         await requireRole(cookie, 'SUPER_ADMIN')
-        return { account: await db.user.findUnique({ where: { email: emailInput(email) }, select: accountFields }) }
+        const account = await db.user.findUnique({ where: { email: emailInput(email) }, select: accountFields })
+        return { account: account && { ...account, role: effectiveRole(account) } }
     }
 
     @Post('accounts/:id/agent')
@@ -1015,9 +1016,12 @@ class Operations {
         return db.$transaction(async (tx) => {
             const target = await lockUser(tx, input(id, 1, 64))
             if (!target) throw new NotFoundException()
-            if (target.agentId || !target.emailVerifiedAt || target.role === 'SUPER_ADMIN') throw new ForbiddenException('Account is not eligible')
+            if (target.agentId || !target.emailVerifiedAt || effectiveRole(target) === 'SUPER_ADMIN') throw new ForbiddenException('Account is not eligible')
             const role = enabled ? 'AGENT' : 'CUSTOMER'
-            if (target.role === role) return tx.user.findUniqueOrThrow({ where: { id }, select: accountFields })
+            if (effectiveRole(target) === role) {
+                const account = await tx.user.findUniqueOrThrow({ where: { id }, select: accountFields })
+                return { ...account, role }
+            }
             if (enabled) {
                 await tx.$queryRaw`SELECT p.id FROM "Product" p JOIN "AgentProductPrice" a ON a."productId" = p.id
                     WHERE a."agentId" = ${id} ORDER BY p.id FOR NO KEY UPDATE OF p`

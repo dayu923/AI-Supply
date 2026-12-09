@@ -59,12 +59,12 @@ export function Settlements({ chinese }: { chinese: boolean }) {
         action.mutate({ path, body }, { onSuccess: () => form.reset() })
     }
     return <div className="operations"><section className="surface-card service-card"><h2>{tr('收款码核验', 'Verify payout codes')}</h2>
-        {queue.isPending && <p>{tr('读取中…', 'Loading…')}</p>}{queue.isError && <button onClick={() => queue.refetch()}>{tr('重试', 'Retry')}</button>}
+        {queue.isPending && <p>{tr('读取中…', 'Loading…')}</p>}{queue.isError && <button className="secondary-button" onClick={() => queue.refetch()}>{tr('重试', 'Retry')}</button>}
         {accounts?.map(a => { const path = 'accounts/'+a.userId
             return <article key={a.userId}><p>{a.user.email} · {channelName(a.channel)}</p>{details(path)}
             {view?.path === path+'/details' && view.revision === a.revision && view.image && <div>
                 <img className="settlement-qr" src={view.image} alt={tr('待核验收款码', 'Payout code to verify')} />
-                <button disabled={action.isPending} onClick={() => action.mutate({ path: path+'/verify', body: { revision: a.revision } })}>{tr('确认已核验收款码', 'Confirm code verified')}</button>
+                <button className="button-primary" disabled={action.isPending} onClick={() => action.mutate({ path: path+'/verify', body: { revision: a.revision } })}>{tr('确认已核验收款码', 'Confirm code verified')}</button>
             </div>}</article>
         })}{accounts?.length === 0 && <p>{tr('暂无待核验账户', 'No accounts pending review')}</p>}</section>
         <section className="surface-card service-card"><h2>{tr('待处理提现', 'Payout requests')}</h2>
@@ -79,19 +79,19 @@ export function Settlements({ chinese }: { chinese: boolean }) {
         </label>
         {withdrawals?.map(w => { const path = 'withdrawals/'+w.id
             return <article key={w.id}><p>{w.user.email} · <b className="money">CNY {w.amount}</b> · {channelName(w.channel)}{w.suffix && ' · •••• ' + w.suffix}</p>
-                {w.status === 'REQUESTED' && <button disabled={action.isPending} onClick={() => action.mutate({ path, body: { status: 'PROCESSING' } })}>{tr('审核通过并领取打款', 'Approve and claim payout')}</button>}
+                {w.status === 'REQUESTED' && <button className="button-primary" disabled={action.isPending} onClick={() => action.mutate({ path, body: { status: 'PROCESSING' } })}>{tr('审核通过并领取打款', 'Approve and claim payout')}</button>}
                 {w.status === 'PROCESSING' && w.handling === 'OTHER' && <p>{tr('已由其他管理员领取', 'Claimed by another administrator')}</p>}
                 {w.status === 'PROCESSING' && w.handling === 'UNASSIGNED' && <form onSubmit={e => record(e,path,'PROCESSING')}>
                     <input name="note" required maxLength={200} aria-label={tr('历史打款核对结论', 'Previous transfer reconciliation')} placeholder={tr('先核对历史打款结果', 'Reconcile the previous transfer first')} />
-                    <button disabled={action.isPending}>{tr('确认核对并领取', 'Confirm and claim')}</button>
+                    <button className="button-primary" disabled={action.isPending}>{tr('确认核对并领取', 'Confirm and claim')}</button>
                 </form>}
                 {w.status === 'PROCESSING' && w.handling === 'MINE' && <>{details(path)}{view?.path === path+'/details' && (view.image
                     ? <img className="settlement-qr" src={view.image} alt={tr('申请时的收款码', 'Payout code at the time of request')} />
                     : <p>{view.owner} · {view.number}</p>)}
                     <form onSubmit={e => record(e,path,'PAID')}><input name="receipt" required placeholder={tr('付款成功回执号','Confirmed transfer reference')}/>
                         <input name="amount" required inputMode="decimal" aria-label={tr('实际打款金额', 'Actual transfer amount')} placeholder={tr('实际打款金额', 'Actual transfer amount')} />
-                        <button disabled={action.isPending}>{tr('登记已付款','Record payment')}</button></form></>}
-                {(w.status === 'REQUESTED' || w.handling === 'MINE') && <form onSubmit={e => record(e,path,'RETURNED',w.status)}><input name="note" required placeholder={w.status === 'REQUESTED' ? tr('拒绝原因', 'Reason for rejection') : tr('确认打款失败原因', 'Reason for confirmed transfer failure')}/><button disabled={action.isPending}>{tr('退回并解冻','Return funds')}</button></form>}
+                        <button className="button-primary" disabled={action.isPending}>{tr('登记已付款','Record payment')}</button></form></>}
+                {(w.status === 'REQUESTED' || w.handling === 'MINE') && <form onSubmit={e => record(e,path,'RETURNED',w.status)}><input name="note" required placeholder={w.status === 'REQUESTED' ? tr('拒绝原因', 'Reason for rejection') : tr('确认打款失败原因', 'Reason for confirmed transfer failure')}/><button className="secondary-button" disabled={action.isPending}>{tr('退回并解冻','Return funds')}</button></form>}
             </article>
         })}{withdrawals?.length === 0 && <p>{tr('当前状态暂无提现', 'No requests in this status')}</p>}
         {queue.hasNextPage && <button className="secondary-button" disabled={queue.isFetching} onClick={() => void queue.fetchNextPage()}>{tr('加载更多', 'Load more')}</button>}</section>
@@ -99,7 +99,7 @@ export function Settlements({ chinese }: { chinese: boolean }) {
             <p>{tr('支付宝订单请先在订单后台暂停履约，再到支付宝退款。登记时填写支付宝退款请求号。', 'Pause fulfillment on the order before refunding in Alipay. Enter the Alipay refund request ID when recording it.')}</p>
             <form className="service-form" onSubmit={e => record(e,'refunds')}><input name="orderId" required placeholder={tr('原订单 ID','Order ID')}/><input name="reference" required placeholder={tr('退款请求号或模拟退款凭证号','Refund request ID or sandbox receipt')}/><input name="quantity" type="number" min="1" required placeholder={tr('整件退款数量','Refunded units')}/>
                 <input name="amount" required inputMode="decimal" aria-label={tr('渠道实际退款金额', 'Actual provider refund amount')} placeholder={tr('渠道实际退款金额', 'Actual provider refund amount')} />
-                <button disabled={action.isPending}>{tr('登记并冲减收益','Record refund and reverse earnings')}</button></form></section>
+                <button className="button-primary" disabled={action.isPending}>{tr('登记并冲减收益','Record refund and reverse earnings')}</button></form></section>
         {action.isError && <p role="alert">{(action.error instanceof ApiError && errorMessages[action.error.message]) ||
             tr('操作失败，请刷新并核对状态', 'Request failed. Refresh and verify the status.')}</p>}
         {action.isSuccess && !view && <p role="status">{tr('记录已更新','Record updated')}</p>}</div>

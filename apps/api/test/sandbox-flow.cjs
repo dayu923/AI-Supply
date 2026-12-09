@@ -136,10 +136,10 @@ async function main() {
     assert.ok(audit.some((entry) => entry.action === 'product.update' && entry.operator && entry.details.id === fixture.id && entry.details.price === '3.00'))
 
     async function login(options = {}) {
-        const credentials = { email: randomUUID() + '@example.test', password: randomUUID() }
+        const credentials = { email: options.admin ? process.env.SUPER_ADMIN_EMAIL : randomUUID() + '@example.test', password: randomUUID() }
         const { data: { id, verificationRequired } } = await post('auth/register', { ...credentials, ...(options.ref ? { ref: options.ref } : {}) })
         if (options.admin || options.verified) {
-            await db.user.update({ where: { id }, data: { emailVerifiedAt: new Date(), ...(options.admin ? { role: 'SUPER_ADMIN' } : {}) } })
+            await db.user.update({ where: { id }, data: { emailVerifiedAt: new Date() } })
         }
         if (verificationRequired && !options.admin && !options.verified) {
             const outbox = process.env.SANDBOX_MAIL_OUTBOX

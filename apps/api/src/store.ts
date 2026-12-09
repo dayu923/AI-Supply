@@ -26,6 +26,12 @@ export async function verifyPassword(hash: string, password: unknown) {
     if (!compare(actual.toString('hex'), expected)) throw new ForbiddenException()
 }
 
+export function effectiveRole(user: { email: string; role: Role; emailVerifiedAt: Date | null; agentId: string | null }): Role {
+    const adminEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase()
+    if (adminEmail && user.email === adminEmail && user.emailVerifiedAt && !user.agentId && user.role !== 'AGENT') return 'SUPER_ADMIN'
+    return user.role === 'SUPER_ADMIN' ? 'CUSTOMER' : user.role
+}
+
 export async function session(cookie?: string) {
     const secret = cookie
         ?.split(';')
@@ -35,7 +41,7 @@ export async function session(cookie?: string) {
     if (!secret) throw new UnauthorizedException()
     const row = await db.session.findUnique({ where: { tokenHash: digest(secret) }, include: { user: true } })
     if (!row || row.expiresAt <= new Date()) throw new UnauthorizedException()
-    return row
+    return { ...row, user: { ...row.user, role: effectiveRole(row.user) } }
 }
 
 export async function requireRole(cookie: string | undefined, role: Role) {

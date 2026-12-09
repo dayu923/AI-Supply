@@ -2,7 +2,7 @@
     width: min(100%, 1160px);
     min-height: calc(100vh - 220px);
     margin: 0 auto;
-    padding: 38px 42px 95px;
+    padding: 38px var(--gutter) 80px;
 }
 .service-heading {
     padding: 25px 0 25px;
@@ -34,7 +34,7 @@
     overflow: hidden;
     padding: 10px 16px;
     border: 1px solid var(--color-line);
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     background: #fff;
     color: var(--color-muted);
     font-size: 12px;
@@ -55,7 +55,7 @@
     position: absolute;
     z-index: -1;
     inset: 0;
-    background: var(--color-primary);
+    background: var(--color-primary-dark);
 }
 .service-card {
     margin: 13px 0;
@@ -106,7 +106,7 @@
     min-height: 45px;
     padding: 10px 12px;
     border: 1px solid var(--color-line);
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     background: #fff;
     color: var(--color-ink);
     outline: none;
@@ -192,7 +192,7 @@
     gap: 11px;
     margin-top: 10px;
     padding: 17px;
-    border-radius: 16px;
+    border-radius: var(--radius-panel);
     background: #f2f5fa99;
 }
 .list-skeleton .skeleton-row .skeleton-line:nth-child(1) {
@@ -214,7 +214,7 @@
     gap: 5px;
     padding: 15px;
     border: 1px solid var(--color-line);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: var(--color-page);
     color: var(--color-muted);
     font-size: 12px;
@@ -237,17 +237,9 @@
 }
 .pagination button,
 .secondary-button {
-    padding: 9px 13px;
-    border: 1px solid var(--color-line);
-    border-radius: 9px;
-    background: #fff;
-    color: var(--color-primary);
-    font-size: 12px;
-    font-weight: 750;
-    transition:
-        background 0.2s,
-        color 0.2s,
-        transform 0.2s;
+    border-color: var(--color-line);
+    background: var(--color-surface);
+    color: var(--color-primary-dark);
 }
 .pagination button:hover:not(:disabled),
 .secondary-button:hover:not(:disabled) {
@@ -367,7 +359,7 @@
 .captcha-image {
     position: relative;
     width: 100%;
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     background: var(--color-primary-soft);
     overflow: hidden;
 }
@@ -393,32 +385,25 @@
     box-shadow: none;
 }
 .form-error {
-    color: #b33a50 !important;
+    color: var(--color-danger) !important;
     font-size: 12px;
 }
 .form-note {
-    color: #287e5e !important;
+    color: var(--color-success) !important;
     font-size: 12px;
 }
 .checkout-dialog {
     width: min(520px, calc(100vw - 32px));
     max-height: min(90vh, 680px);
     padding: 0;
-    border: 1px solid var(--lg-rim);
-    border-radius: 24px;
+    border: 1px solid var(--surface-rim);
+    border-radius: var(--radius-panel);
     color: var(--color-ink);
-    background: linear-gradient(145deg, #ffffffdb, #dceaffd9 68%, #f0e7ffcf);
-    box-shadow:
-        inset 0 1px 0 var(--lg-rim),
-        var(--lg-shadow-float),
-        0 28px 80px #24365342;
-    -webkit-backdrop-filter: blur(30px) saturate(180%);
-    backdrop-filter: blur(30px) saturate(180%);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-float);
 }
 .checkout-dialog::backdrop {
-    background: #25355269;
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
+    background: #25355280;
     animation: backdrop-in 0.22s ease-out;
 }
 .checkout-dialog-content {
@@ -469,12 +454,12 @@
         background: #25355200;
     }
     to {
-        background: #25355269;
+        background: #25355280;
     }
 }
 @media (max-width: 760px) {
     .service-main {
-        padding: 22px 22px 70px;
+        padding: 24px var(--gutter) 64px;
     }
     .service-grid,
     .auth-grid {
@@ -534,31 +519,21 @@
     padding: 30px 30px 28px;
 }
 .service-row {
-    border-radius: 24px;
-    background: var(--lg-fill-strong);
+    border-radius: var(--radius-panel);
+    background: var(--surface-strong);
 }
 .service-tabs button,
-.pagination button,
-.secondary-button,
 .payment-list span {
     border-radius: 999px;
 }
-.back-link,
-.secondary-button {
+.back-link {
     display: inline-flex;
     align-items: center;
     gap: 6px;
 }
-.back-link svg,
-.secondary-button svg {
+.back-link svg {
     width: 16px;
     height: 16px;
-}
-@media (max-width: 960px) {
-    .service-row,
-    .checkout-dialog {
-        border-radius: 30px;
-    }
 }
 @media (max-width: 520px) {
     .service-card,
@@ -603,13 +578,13 @@
 }
 .auth-topbar > span {
     padding: 7px 13px;
-    border: 1px solid var(--lg-edge);
+    border: 1px solid var(--surface-edge);
     border-radius: 999px;
     background: #e7eaf0c7;
 }
 .auth-shell .auth-card {
     padding: 54px clamp(28px, 6vw, 72px) 58px;
-    background: var(--lg-fill-strong);
+    background: var(--surface-strong);
 }
 .auth-heading {
     margin-bottom: 42px;
@@ -661,7 +636,7 @@
     min-height: 60px;
     padding: 14px 18px;
     border: 1px solid #d7dbe3;
-    border-radius: 18px;
+    border-radius: var(--radius-panel);
     outline: none;
     background: #f0f1f5;
     color: var(--color-ink);
@@ -715,7 +690,7 @@
     min-height: 60px;
     padding: 13px 18px;
     border: 1px solid #b9d6fb;
-    border-radius: 18px;
+    border-radius: var(--radius-panel);
     background: #edf5ff;
     color: #176bc0;
     font-size: 15px;
@@ -777,9 +752,7 @@
 }
 .auth-form .auth-submit-button {
     width: 100%;
-    min-height: 60px;
     margin-top: 4px;
-    font-size: 16px;
 }
 .auth-switch {
     display: flex;
@@ -904,7 +877,7 @@
     margin-inline: auto;
 }
 .auth-captcha-dialog .captcha-image {
-    border-radius: 18px;
+    border-radius: var(--radius-panel);
 }
 .auth-captcha-dialog .captcha-form .button-primary {
     width: 100%;
@@ -978,7 +951,7 @@
 .auth-field input {
     min-height: var(--control-height);
     padding: 9px 14px;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     font-size: var(--text-body);
 }
 .auth-password-field input {
@@ -992,11 +965,7 @@
 .auth-verify {
     min-height: var(--control-height);
     padding: 9px 14px;
-    border-radius: 12px;
-    font-size: var(--text-body);
-}
-.auth-form .auth-submit-button {
-    min-height: 46px;
+    border-radius: var(--radius-control);
     font-size: var(--text-body);
 }
 .inline-form .button-primary {
@@ -1016,8 +985,6 @@
     margin-bottom: 24px;
 }
 .service-tabs button,
-.pagination button,
-.secondary-button,
 .payment-list span {
     font-size: var(--text-label);
 }
@@ -1043,4 +1010,13 @@
     .auth-code-field button {
         min-height: var(--control-height);
     }
+}
+
+.service-tabs button {
+    min-height: var(--control-height);
+}
+.auth-password-field button {
+    right: 0;
+    width: var(--control-height);
+    height: var(--control-height);
 }

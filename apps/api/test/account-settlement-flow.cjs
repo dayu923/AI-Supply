@@ -32,8 +32,12 @@ async function main() {
         return { id: user.id, cookie: 'dayu_session=' + secret, password }
     }
     try {
-        const admin = await identity('SUPER_ADMIN')
+        const admin = await identity('CUSTOMER', { email: process.env.SUPER_ADMIN_EMAIL })
         const otherAdmin = await identity('SUPER_ADMIN')
+        assert.equal((await api('auth/me', admin.cookie)).role, 'SUPER_ADMIN')
+        assert.equal((await api('auth/me', otherAdmin.cookie)).role, 'CUSTOMER')
+        await api('admin/products', otherAdmin.cookie, undefined, {}, 403)
+        await api('admin/accounts/' + admin.id + '/agent', admin.cookie, { enabled: true }, {}, 403)
         await api('admin/catalog/sync',admin.cookie,{})
         const product = (await api('admin/products',admin.cookie)).find(p => p.upstreamCode === 'FIXTURE')
         const publish = price => api('admin/products/'+product.id,admin.cookie,{ published:true, price })

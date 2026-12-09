@@ -12,18 +12,18 @@ export function Home() {
         <>
             <section className="store-intro" aria-labelledby="hero-title">
                 <div>
-                    <span className="store-kicker">{t.eyebrow}</span>
+                    <span className="store-kicker"><Sparkles aria-hidden="true" />{t.eyebrow}</span>
                     <h1 id="hero-title">
                         {t.heroFirst}
                         <br />
                         <span>{t.heroSecond}</span>
                     </h1>
                     <p>{t.heroBody}</p>
-                    <div className="store-actions">
-                        <Link className="store-primary" to="/catalog">
+                    <div className="store-actions button-pair">
+                        <Link className="button-primary" to="/catalog">
                             {t.heroExplore} <ArrowUpRight aria-hidden="true" />
                         </Link>
-                        <Link className="store-secondary" to="/orders">
+                        <Link className="secondary-button" to="/orders">
                             {t.orders} <ArrowUpRight aria-hidden="true" />
                         </Link>
                     </div>
@@ -37,10 +37,8 @@ export function Home() {
                     </div>
                 </div>
                 <div className="store-intro-art" aria-hidden="true">
-                    <img className="art-card art-card-back" src="/hero/lavender-prism.jpg" width={1200} height={900} alt="" />
-                    <img className="art-card art-card-front" src="/hero/glass-ribbon.jpg" width={1200} height={900} alt="" fetchPriority="high" />
-                    <Sparkles className="art-orbit art-orbit-one" />
-                    <Sparkles className="art-orbit art-orbit-two" />
+                    <img className="store-art-landscape" src="/hero/glass-ribbon.jpg" width={1200} height={900} alt="" fetchPriority="high" />
+                    <img className="store-art-portrait" src="/hero/lavender-prism.jpg" width={1200} height={900} alt="" />
                 </div>
             </section>
 

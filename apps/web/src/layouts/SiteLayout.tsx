@@ -1,6 +1,6 @@
-import { Suspense, useEffect, useLayoutEffect, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useOutlet } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Handshake, Menu, MessageCircle, X } from 'lucide-react'
 import { Brand, LanguageSwitch } from '@dayu/ui'
 import { useSession } from '../lib/session'
@@ -17,6 +17,8 @@ export function SiteHeader() {
     const { locale, setLocale, site: t } = useI18n()
     const location = useLocation()
     const [open, setOpen] = useState(false)
+    const menuButton = useRef<HTMLButtonElement>(null)
+    const reduceMotion = useReducedMotion()
     const session = useSession()
     const links = [
         { to: '/', label: t.home, end: true },
@@ -27,7 +29,10 @@ export function SiteHeader() {
     useEffect(() => {
         if (!open) return
         const closeOnEscape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setOpen(false)
+            if (event.key === 'Escape') {
+                setOpen(false)
+                menuButton.current?.focus()
+            }
         }
         document.addEventListener('keydown', closeOnEscape)
         return () => document.removeEventListener('keydown', closeOnEscape)
@@ -64,6 +69,7 @@ export function SiteHeader() {
                 )}
                 <LanguageSwitch locale={locale} onChange={setLocale} />
                 <button
+                    ref={menuButton}
                     className="mobile-menu-button"
                     type="button"
                     aria-label={open ? t.closeMenu : t.menu}
@@ -80,10 +86,10 @@ export function SiteHeader() {
                         id="mobile-site-nav"
                         className="mobile-menu"
                         aria-label={t.nav}
-                        initial={{ opacity: 0, y: -10, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -8, scale: 0.98 }}
-                        transition={{ duration: 0.18 }}
+                        initial={reduceMotion ? false : { opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}
                     >
                         {links.map((link) => (
                             <NavLink key={link.to} to={link.to} end={link.end} onClick={() => setOpen(false)}>
@@ -106,6 +112,7 @@ export function SiteLayout() {
     const { site: t, service } = useI18n()
     const location = useLocation()
     const outlet = useOutlet()
+    const reduceMotion = useReducedMotion()
     const path = location.pathname.replace(/\/+$/, '') || '/'
     const isAuth = path === '/auth'
     const help = path === '/help' || path.startsWith('/help/')
@@ -133,9 +140,9 @@ export function SiteLayout() {
                 <motion.div
                     key={location.pathname}
                     className={`page-motion ${home || catalog ? 'home-main' : path === '/partners' ? 'partner-main' : 'service-main'}`}
-                    initial={{ opacity: 0, y: 14 }}
+                    initial={reduceMotion ? false : { opacity: 0.7, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.22, ease: 'easeOut' }}
+                    transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}
                     onAnimationComplete={() => { if (location.hash) scrollToAnchor(location.hash) }}
                 >
                     <Suspense fallback={<ListSkeleton label={service.loading} />}>{outlet}</Suspense>

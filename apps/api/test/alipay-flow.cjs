@@ -48,7 +48,7 @@ async function main() {
         }
     }
     try {
-        const admin = await user('SUPER_ADMIN')
+        const admin = await user('CUSTOMER', { email: process.env.SUPER_ADMIN_EMAIL })
         const agent = await user('AGENT', { inviteCode: randomUUID().replaceAll('-', '').repeat(2) })
         const buyer = await user('CUSTOMER', { agentId: agent.id })
         await api('admin/catalog/sync', admin.cookie, {})

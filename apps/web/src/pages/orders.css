@@ -47,10 +47,6 @@
     overflow-wrap: anywhere;
 }
 .order-actions :is(.button-primary, .secondary-button) {
-    min-height: var(--control-height);
-    padding: 7px 12px;
-    justify-content: center;
-    font-size: var(--text-label);
     white-space: nowrap;
 }
 .order-status {
@@ -105,13 +101,13 @@
     gap: 10px;
     padding: 18px;
     border: 1px solid var(--color-line);
-    border-radius: 16px;
+    border-radius: var(--radius-panel);
     background: var(--color-page);
     text-align: center;
     font-size: var(--text-body);
 }
 .order-payment-area > svg { color: var(--color-primary); }
-.order-panel [role=alert] { color: #ad2638; }
+.order-panel [role=alert] { color: var(--color-danger); }
 
 @media (max-width: 760px) {
     .order-details-grid { grid-template-columns: minmax(0, 1fr); }

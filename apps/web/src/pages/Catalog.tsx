@@ -3,9 +3,8 @@ import { useSession } from '../lib/session'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import { create } from 'zustand'
-import { ArrowUpRight, PackageOpen } from 'lucide-react'
+import { ArrowUpRight, PackageOpen, Search } from 'lucide-react'
 import { Card } from '@dayu/ui'
 import { filterProducts, getCategories, getProducts, type Product } from '../lib/catalog'
 import type { zh } from '../i18n/messages/site'
@@ -36,26 +35,18 @@ function Status({ title, detail, retry, retryLabel }: { title: string; detail: s
 
 function ProductCard({
     product,
-    index,
     categoryName,
     t
 }: {
     product: Product
-    index: number
     categoryName: string
     t: typeof zh
 }) {
     const to = '/product/' + product.category_id + '/' + product.id
     const image = categoryCover(categoryName, product.name)
+    const tags = product.tags?.length ? product.tags : [t.digitalProduct]
     return (
-        <motion.div
-            className="product-motion"
-            initial={{ opacity: 0, y: 14 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.1 }}
-            transition={{ duration: 0.28, delay: Math.min(index, 5) * 0.035 }}
-            whileHover={{ y: -4 }}
-        >
+        <div className="product-motion">
             <Card className="product-card">
                 <Link className="product-cover" to={to} state={{ product }} aria-label={t.productNotice(product.name)}>
                     <span className="product-cover-fallback" aria-hidden="true">
@@ -74,17 +65,20 @@ function ProductCard({
                     )}
                 </Link>
                 <div className="product-body">
-                    <span className="product-kicker">{product.tags?.length ? product.tags.join(' · ') : t.digitalProduct}</span>
                     <h3 title={product.name}>
                         <Link to={to} state={{ product }}>{product.name}</Link>
                     </h3>
+                    <ul className="product-tags">
+                        {tags.map((tag) => <li key={tag} className="product-kicker">{tag}</li>)}
+                    </ul>
                     <div className="product-bottom">
                         <div className="price-group">
-                            <span>{t.priceLabel}</span>
+                            <span className="sr-only">{t.priceLabel}</span>
                             <strong className="price money">
                                 <small className="money-currency">{product.currency}</small>
                                 {product.price}
                             </strong>
+                            {product.stock != null && <span>{t.stockLabel} {product.stock}</span>}
                         </div>
                         <Link to={to} state={{ product }} aria-label={t.buyProduct(product.name)} className="product-action">
                             {t.buy} <ArrowUpRight aria-hidden="true" />
@@ -92,7 +86,7 @@ function ProductCard({
                     </div>
                 </div>
             </Card>
-        </motion.div>
+        </div>
     )
 }
 
@@ -139,8 +133,8 @@ function ProductResults({ query, products, search = '', recommended = false, cat
         detail={search ? t.searchEmptyDetail : recommended ? t.categoriesEmptyDetail : t.productsEmptyDetail}
     />
     return <div className="product-grid">
-        {products.map((product, index) => (
-            <ProductCard key={product.id} product={product} index={index} categoryName={product.categoryName ?? categoryName ?? ''} t={t} />
+        {products.map((product) => (
+            <ProductCard key={product.id} product={product} categoryName={product.categoryName ?? categoryName ?? ''} t={t} />
         ))}
     </div>
 }
@@ -167,41 +161,41 @@ export function Catalog() {
     const query = useStoreProducts(selected?.id)
     const products = filterProducts(query.data ?? [], search)
 
-    return <section className="catalog-section" aria-labelledby="catalog-title">
-        <div className="section-heading">
-            <div>
-                <h1 id="catalog-title">{t.catalogFirst}</h1>
-                <p>{t.catalogBody}</p>
-                {locale === 'en' && <p className="source-language-note">{t.sourceNames}</p>}
-            </div>
-            <input className="product-search" type="search" value={search}
-                onChange={(event) => setSearch(event.target.value)} placeholder={t.searchProducts} aria-label={t.searchProducts} />
-        </div>
-        {categoriesQuery.isPending ? (
-            <div role="status" aria-label={t.loadingCategories}>
+    return <section className="catalog-section catalog-directory" aria-labelledby="catalog-title">
+        <h1 className="sr-only" id="catalog-title">{t.catalogFirst}</h1>
+        <div className="catalog-toolbar">
+            {categoriesQuery.isPending ? (
                 <div className="category-list category-skeleton" aria-hidden="true">
                     {Array.from({ length: 4 }, (_, index) => <span key={index} />)}
                 </div>
-                <ProductSkeletons />
-            </div>
+            ) : selected && (
+                <div className="category-scroll">
+                    <div className="category-list" role="group" aria-label={t.categoriesLabel}>
+                        {categories.map((category) => (
+                            <button type="button" key={category.id} className="category"
+                                onClick={() => { select(category.id); setSearch('') }} aria-pressed={selected.id === category.id}>
+                                {category.name}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+            <label className="catalog-search">
+                <Search aria-hidden="true" />
+                <input className="product-search" type="search" value={search}
+                    onChange={(event) => setSearch(event.target.value)} placeholder={t.searchProducts} aria-label={t.searchProducts} />
+            </label>
+        </div>
+        {categoriesQuery.isPending ? (
+            <div role="status" aria-label={t.loadingCategories}><ProductSkeletons /></div>
         ) : categoriesQuery.isError ? (
             <Status title={t.categoriesError} detail={t.categoriesErrorDetail} retryLabel={t.retry} retry={() => void categoriesQuery.refetch()} />
         ) : !selected ? (
             <Status title={t.categoriesEmpty} detail={t.categoriesEmptyDetail} />
         ) : <>
-            <div className="category-scroll">
-                <div className="category-list" role="group" aria-label={t.categoriesLabel}>
-                    {categories.map((category) => (
-                        <motion.button type="button" key={category.id} className={selected.id === category.id ? 'category active' : 'category'}
-                            onClick={() => { select(category.id); setSearch('') }} aria-pressed={selected.id === category.id} whileTap={{ scale: 0.96 }}>
-                            {category.name}
-                        </motion.button>
-                    ))}
-                </div>
-            </div>
             <div className="catalog-meta">
-                <strong>{selected.name}</strong>
-                <span>{t.productsCount(search ? products.length : (query.data?.length ?? selected.commodity_count))}</span>
+                <span role="status">{t.productsCount(search ? products.length : (query.data?.length ?? selected.commodity_count))}</span>
+                {locale === 'en' && <span>{t.sourceNames}</span>}
             </div>
             <ProductResults query={query} products={products} search={search} categoryName={selected.name} />
         </>}

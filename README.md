@@ -58,11 +58,13 @@ pnpm.cmd --filter @dayu/api start
 pnpm.cmd --filter @dayu/web dev --configLoader runner
 ```
 
-注册并验证要作为首位顶级管理员的邮箱。用该账号登录，从 `GET /api/v1/auth/me` 确认用户 ID。在目标环境完成数据库迁移、生成客户端并核实 ID 后，从仓库根目录运行：
+在 `apps/api/.env` 中设置唯一顶级管理员的登录邮箱，然后重启 API。该账号须已验证邮箱、未归属任何代理，且自身不是代理。
 
-```sh
-node --env-file=apps/api/.env apps/api/scripts/promote-admin.cjs VERIFIED_ACCOUNT_ID
+```dotenv
+SUPER_ADMIN_EMAIL=admin@example.com
 ```
+
+留空时没有顶级管理员。已有顶级管理员也须配置邮箱才能继续使用管理权限。更换配置并重启后，旧账号的已有会话也会失去管理权限。 更换前请结清旧管理员已认领的提现，处理中提现仍绑定原经办人。
 
 本地无邮件的沙箱可用测试收件箱完成邮箱验证。端到端脚本会在隔离沙箱数据库准备已验证的测试管理员。以管理员登录商城后点「后台管理」，同步并发布演示商品。现有商品更新接口为 `POST /api/v1/admin/products/:id`。新导入商品默认未发布，零售定价与上游成本须采用相同结算币种。
 

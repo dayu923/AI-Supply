@@ -18,7 +18,7 @@ async function runSuite(suite) {
     const alipay = suite === 'test/alipay-flow.cjs'
     const env = {
         ...process.env, DATABASE_URL: database.href, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: port,
-        SHOP_SANDBOX: '1', ALIPAY_ENV: '', PROCUREMENT_ENABLED: '1', SHOP_PUBLIC_URL: base, SHOP_CURRENCY: 'CNY',
+        SUPER_ADMIN_EMAIL: 'admin@example.test', SHOP_SANDBOX: '1', ALIPAY_ENV: '', PROCUREMENT_ENABLED: '1', SHOP_PUBLIC_URL: base, SHOP_CURRENCY: 'CNY',
         MALL_API_BASE: 'http://127.0.0.1:' + supplierPort, MALL_APP_ID: 'fixture', MALL_APP_KEY: 'fixture',
         DELIVERY_KEY: randomBytes(32).toString('hex'), PAYOUT_KEY: '', PAYMENT_WEBHOOK_KEY: randomBytes(32).toString('hex'),
         SHOP_EMAIL_FROM: '', RESEND_API_KEY: '', SANDBOX_MAIL_OUTBOX: '', SANDBOX_UPSTREAM_PORT: supplierPort,

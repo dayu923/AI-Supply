@@ -8,8 +8,8 @@
     flex-direction: column;
     min-height: 100vh;
     padding: 16px;
-    border-right: 1px solid var(--lg-edge);
-    background: var(--lg-chrome);
+    border-right: 1px solid var(--surface-edge);
+    background: var(--surface-chrome);
     backdrop-filter: blur(26px) saturate(190%);
 }
 .sidebar-brand {
@@ -34,7 +34,7 @@
     gap: 12px;
     min-height: 45px;
     padding: 16px;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     color: var(--color-muted);
     font-size: 13px;
     font-weight: 750;
@@ -90,8 +90,8 @@
     justify-content: space-between;
     height: 74px;
     padding: 16px;
-    border-bottom: 1px solid var(--lg-edge);
-    background: var(--lg-chrome);
+    border-bottom: 1px solid var(--surface-edge);
+    background: var(--surface-chrome);
     backdrop-filter: blur(26px) saturate(190%);
 }
 .admin-topbar > div {
@@ -202,8 +202,8 @@
     max-width: 100%;
     overflow-x: auto;
     border: 1px solid var(--color-line);
-    border-radius: 16px;
-    background: var(--lg-fill-strong);
+    border-radius: var(--radius-panel);
+    background: var(--surface-strong);
 }
 .admin-table {
     width: 100%;
@@ -256,7 +256,7 @@
     gap: 12px;
 }
 .admin-editor-error {
-    color: #b91c1c;
+    color: var(--color-danger);
     font-size: 13px;
 }
 .operations-toolbar .ant-select {
@@ -289,7 +289,7 @@
     min-width: 0;
     padding: 14px;
     border: 1px solid var(--color-line);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
 }
 .order-reference-body h3 {
     margin: 0 0 10px;

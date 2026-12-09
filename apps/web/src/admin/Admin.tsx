@@ -94,7 +94,10 @@ function AdminPanel({ agent }: { agent: boolean }) {
     const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
     return (
         <QueryClientProvider client={queryClient}>
-            <ConfigProvider theme={{ token: { colorPrimary: '#0a84ff', borderRadius: 11 } }}>
+            <ConfigProvider
+                button={{ shape: 'round' }}
+                theme={{ token: { colorPrimary: '#0a84ff', borderRadius: 11, controlHeight: 44 }, components: { Button: { controlHeightSM: 36 } } }}
+            >
                 <App agent={agent} />
             </ConfigProvider>
         </QueryClientProvider>
@@ -108,7 +111,7 @@ export default function Admin() {
     const location = useLocation()
     if (session.isPending) return <p role="status">{zh ? '正在加载账户…' : 'Loading account…'}</p>
     if (session.error instanceof ApiError && session.error.code === 401) return <Navigate replace to={signInLink(location.pathname)} />
-    if (session.isError) return <button onClick={() => void session.refetch()}>{zh ? '账户读取失败，重试' : 'Retry loading account'}</button>
+    if (session.isError) return <button className="secondary-button" onClick={() => void session.refetch()}>{zh ? '账户读取失败，重试' : 'Retry loading account'}</button>
     if (session.data?.role !== 'AGENT' && session.data?.role !== 'SUPER_ADMIN')
         return <main className="service-card"><p role="alert">{zh ? '当前账户没有后台管理权限。' : 'This account cannot access administration.'}</p><Link to="/">{zh ? '返回商城' : 'Back to store'}</Link></main>
     return <AdminPanel key={session.data.id + session.data.role} agent={session.data.role === 'AGENT'} />

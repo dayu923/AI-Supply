@@ -139,7 +139,7 @@ export function Partners() {
                     <span>{t.titleAccent}</span>
                 </h1>
                 <p>{t.intro}</p>
-                <div className="partner-hero-actions">
+                <div className="partner-hero-actions button-pair">
                     <a className="partner-button blue" href="#plans">
                         {t.heroButton}
                         <ArrowDown />

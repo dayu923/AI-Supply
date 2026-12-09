@@ -1,18 +1,41 @@
-@theme {
-    --color-ink: #172b43;
-    --color-muted: #607386;
-    --color-primary: #315c92;
-    --color-primary-dark: #23466f;
-    --color-primary-soft: #eaf0f7;
-    --color-page: #f6f8fb;
-    --color-line: #dce5ee;
+@theme static {
+    --color-ink: #24252b;
+    --color-muted: #717680;
+    --color-primary: #0a84ff;
+    --color-primary-dark: #076bd4;
+    --color-primary-soft: #e5f0ff;
+    --color-page: #f7f8fb;
+    --color-line: #e4e8f0;
     --color-highlight: #bdd6f3;
+    --color-surface: #ffffff;
+    --color-surface-muted: #f0f1f5;
+    --color-control-line: #8794a8;
+    --color-success: #14754e;
+    --color-danger: #a2222a;
+    --color-danger-soft: #fff0f1;
+    --radius-control: 10px;
+    --radius-panel: 18px;
+    --shadow-panel: 0 2px 4px #172b430a;
+    --shadow-float: 0 12px 32px #1e325a30, 0 2px 6px #1e325a0f;
 }
 
 :root {
+    --content-width: 1280px;
+    --gutter: clamp(16px, 3vw, 36px);
+    --control-height: 44px;
+    --text-hero: clamp(32px, 4.15vw, 64px);
+    --text-page-title: clamp(30px, 3vw, 42px);
+    --text-section-title: clamp(27px, 3vw, 38px);
+    --text-card-title: 19px;
+    --text-body: 15px;
+    --text-label: 14px;
+    --text-caption: 12px;
+    --motion-fast: 180ms ease-out;
     font-family: Inter, 'PingFang SC', 'Microsoft YaHei', ui-sans-serif, system-ui, sans-serif;
     color: var(--color-ink);
     background: var(--color-page);
+    line-height: 1.6;
+    accent-color: var(--color-primary);
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -29,8 +52,14 @@ body {
     min-width: 320px;
 }
 button,
-input {
+input,
+select,
+textarea {
     font: inherit;
+}
+button,
+a {
+    touch-action: manipulation;
 }
 button {
     cursor: pointer;
@@ -39,9 +68,7 @@ a {
     color: inherit;
     text-decoration: none;
 }
-button:focus-visible,
-a:focus-visible,
-input:focus-visible {
+:focus-visible {
     outline: 3px solid var(--color-primary);
     outline-offset: 3px;
 }
@@ -52,28 +79,44 @@ input:focus-visible {
     height: 36px;
 }
 
-.button-primary {
+:is(.button-primary, .secondary-button, .product-action, .partner-button, :where(.pagination) button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.6rem;
-    min-height: 46px;
-    padding: 0.72rem 1.3rem;
+    gap: 8px;
+    min-height: var(--control-height);
+    padding: 8px 16px;
     border: 1px solid transparent;
-    border-radius: 11px;
-    background: var(--color-primary);
-    color: white;
+    border-radius: 999px;
+    font-size: var(--text-label);
     font-weight: 700;
-    box-shadow: 0 8px 20px #315c9224;
-    transition:
-        background 0.2s,
-        box-shadow 0.2s,
-        transform 0.2s;
+    line-height: 1.4;
+    text-align: center;
+    transition: background var(--motion-fast), color var(--motion-fast), transform var(--motion-fast);
+}
+:is(.button-primary, .secondary-button, .product-action, .partner-button) > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+.button-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    width: fit-content;
+    max-width: 100%;
+}
+.button-pair > :is(a, button) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.button-primary {
+    background: var(--color-primary-dark);
+    color: white;
 }
 .button-primary:hover {
-    background: var(--color-primary-dark);
-    box-shadow: 0 11px 24px #315c9235;
-    transform: translateY(-2px);
+    background: color-mix(in srgb, var(--color-primary-dark), black 15%);
 }
 .button-primary:active {
     transform: scale(0.97);
@@ -86,9 +129,9 @@ input:focus-visible {
 }
 .surface-card {
     border: 1px solid var(--color-line);
-    border-radius: 17px;
-    background: #fff;
-    box-shadow: 0 12px 32px #172b4308;
+    border-radius: var(--radius-panel);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-panel);
 }
 
 .language-switch {
@@ -98,11 +141,11 @@ input:focus-visible {
     padding: 3px;
     border: 1px solid var(--color-line);
     border-radius: 10px;
-    background: #fff;
+    background: var(--color-surface);
 }
 .language-switch button {
     min-width: 39px;
-    min-height: 30px;
+    min-height: 36px;
     padding: 4px 7px;
     border: 0;
     border-radius: 7px;
@@ -135,5 +178,12 @@ input:focus-visible {
     *::after {
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+@media (pointer: coarse) {
+    .language-switch button {
+        min-width: var(--control-height);
+        min-height: var(--control-height);
     }
 }

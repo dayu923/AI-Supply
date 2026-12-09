@@ -430,8 +430,10 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                 ...Object.entries(states).map(([value, label]) => ({ value, label }))
                             ]}
                         />
-                        <Button type="primary" htmlType="submit">{tr('查询', 'Search')}</Button>
-                        <Button onClick={() => void orders.refetch()}>{tr('刷新', 'Refresh')}</Button>
+                        <div className="button-pair">
+                            <Button type="primary" htmlType="submit">{tr('查询', 'Search')}</Button>
+                            <Button onClick={() => void orders.refetch()}>{tr('刷新', 'Refresh')}</Button>
+                        </div>
                     </form>
                 )}
             </div>
