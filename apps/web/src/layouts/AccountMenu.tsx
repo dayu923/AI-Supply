@@ -69,8 +69,8 @@ export function AccountMenu({ user, onOpen }: { user: SessionUser; onOpen: () =>
                         <NavLink to="/account"><UserRound aria-hidden="true" /> {t.account}</NavLink>
                         <NavLink to="/orders"><ReceiptText aria-hidden="true" /> {t.myOrders}</NavLink>
                         {user.role === 'AGENT' && <NavLink to="/messages"><Bell aria-hidden="true" /> {t.messages}</NavLink>}
-                        {(user.role === 'AGENT' || user.role === 'SUPER_ADMIN') && (
-                            <NavLink to="/admin"><Settings aria-hidden="true" /> {t.administration}</NavLink>
+                        {user.adminPath && (
+                            <NavLink to={user.adminPath}><Settings aria-hidden="true" /> {t.administration}</NavLink>
                         )}
                     </nav>
                     <button type="button" className="header-account-logout" disabled={logout.isPending} onClick={() => logout.mutate()}>

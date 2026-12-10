@@ -130,20 +130,54 @@ export class Accounts {
 
 @Controller('admin/settlements')
 export class Finance {
+    @Get('accounts')
+    async accounts(@Headers('cookie') cookie: string, @Query('cursor') cursor?: string) {
+        await requireRole(cookie, 'SUPER_ADMIN')
+        const rows = await db.payoutAccount.findMany({
+            where: { verified: false, channel: { not: null }, ...(cursor && { userId: { gt: input(cursor) } }) },
+            orderBy: { userId: 'asc' }, take: 21,
+            select: { userId: true, channel: true, revision: true, user: { select: { email: true } } }
+        })
+        return { rows: rows.slice(0, 20), next: rows.length > 20 ? rows[19].userId : null }
+    }
+
     @Get()
-    async list(@Headers('cookie') cookie: string, @Query('status') status = 'REQUESTED', @Query('cursor') cursor?: string) {
+    async list(@Headers('cookie') cookie: string, @Query('status') status = 'REQUESTED', @Query('cursor') cursor?: string,
+        @Query('withdrawalsOnly') withdrawalsOnly?: string) {
         const admin = await requireRole(cookie, 'SUPER_ADMIN')
         if (status !== 'REQUESTED' && status !== 'PROCESSING') throw new BadRequestException('Invalid payout status')
         const after = cursor === undefined ? undefined : { id: input(cursor) }
-        const [accounts, withdrawals] = await Promise.all([
-            !after ? db.payoutAccount.findMany({ where: { verified: false, channel: { not: null } }, take: 100,
+        const [accounts, withdrawals, claimed] = await Promise.all([
+            !after && withdrawalsOnly !== '1' ? db.payoutAccount.findMany({ where: { verified: false, channel: { not: null } }, take: 100,
                 select: { userId: true, channel: true, revision: true, user: { select: { email: true } } } }) : [],
             db.withdrawal.findMany({ where: { status }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 101, cursor: after, skip: after ? 1 : undefined,
-                select: { ...withdrawalFields, handlerId: true, suffix: true, user: { select: { email: true } } } })
+                select: { ...withdrawalFields, handlerId: true, suffix: true, user: { select: { email: true } } } }),
+            db.withdrawal.count({ where: { status: 'PROCESSING', handlerId: { not: null } } })
         ])
-        return { accounts, withdrawals: withdrawals.slice(0, 100).map(({ handlerId, ...row }) => ({
-            ...row, handling: handlerId === admin.id ? 'MINE' : handlerId ? 'OTHER' : 'UNASSIGNED'
+        return { accounts, claimed, withdrawals: withdrawals.slice(0, 100).map(({ handlerId, ...row }) => ({
+            ...row, handling: handlerId === admin.id ? 'MINE' : handlerId ? 'OTHER' : 'UNASSIGNED',
+            ...(handlerId && handlerId !== admin.id && { previousHandler: handlerId })
         })), nextCursor: withdrawals.length > 100 ? withdrawals[99].id : null }
+    }
+
+    @Post('withdrawals/:id/handoff')
+    async handoff(@Headers('cookie') cookie: string, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+        const admin = await requireRole(cookie, 'SUPER_ADMIN')
+        const previousHandler = input(body?.previousHandler)
+        const note = input(body?.note, 1, 200).trim()
+        if (body.confirmed !== true || !note || previousHandler === admin.id) throw new BadRequestException('Transfer reconciliation is required')
+        return db.$transaction(async tx => {
+            const target = await tx.withdrawal.findUnique({ where: { id }, select: { userId: true } })
+            if (!target) throw new NotFoundException()
+            await lockOwner(tx, target.userId)
+            const changed = await tx.withdrawal.updateMany({
+                where: { id, status: 'PROCESSING', handlerId: previousHandler },
+                data: { handlerId: admin.id }
+            })
+            if (!changed.count) conflict()
+            await tx.operationAudit.create({ data: { operator: admin.id, action: 'payout.handoff', details: { id, previousHandler, note } } })
+            return { ok: true }
+        })
     }
 
     @Post(':kind/:id/details')

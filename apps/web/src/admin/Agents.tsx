@@ -1,16 +1,23 @@
-import { useState, type FormEvent } from 'react'
+import { useState, useTransition, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Card, Input } from 'antd'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { Button, Card, Input, Popconfirm, Table } from 'antd'
 import { ApiError, request } from '../lib/api'
 
 type Account = { id: string; email: string; role: string; agentId: string | null; emailVerifiedAt: string | null }
+type ListedAgent = Account & { customers: number }
 type Price = { id: number; name: string; currency: string; mainPrice: string; customPrice: string | null; price: string; version: string }
 
 export function AgentAccounts({ chinese }: { chinese: boolean }) {
     const tr = (zh: string, en: string) => chinese ? zh : en
     const [email, setEmail] = useState('')
+    const [page, setPage] = useState(1)
+    const [changingPage, startTransition] = useTransition()
     const client = useQueryClient()
+    const agents = useSuspenseQuery({
+        queryKey: ['admin-agents', page],
+        queryFn: () => request<{ rows: ListedAgent[]; total: number }>('/admin/agents?' + new URLSearchParams({ page: String(page) }))
+    })
     const lookup = useQuery({
         queryKey: ['agent-account', email],
         enabled: Boolean(email),
@@ -19,7 +26,13 @@ export function AgentAccounts({ chinese }: { chinese: boolean }) {
     const account = lookup.data?.account
     const action = useMutation({
         mutationFn: (target: Account) => request<Account>('/admin/accounts/' + target.id + '/agent', { enabled: target.role !== 'AGENT' }),
-        onSuccess: (account) => client.setQueryData(['agent-account', account.email], { account })
+        onSuccess: async account => {
+            client.setQueryData(['agent-account', account.email], { account })
+            if (account.role === 'AGENT' || (agents.data.rows.length === 1 && page > 1 && agents.data.rows[0].id === account.id)) {
+                startTransition(() => setPage(account.role === 'AGENT' ? 1 : page - 1))
+            }
+            await client.invalidateQueries({ queryKey: ['admin-agents'] })
+        }
     })
     const eligible = Boolean(account?.emailVerifiedAt && !account.agentId && account.role !== 'SUPER_ADMIN')
 
@@ -31,10 +44,11 @@ export function AgentAccounts({ chinese }: { chinese: boolean }) {
         else setEmail(next)
     }
 
-    return <Card>
+    return <Card className="operations">
         <form className="operations-toolbar" onSubmit={search}>
             <label>{tr('账号邮箱', 'Account email')} <Input name="email" type="email" required /></label>
-            <Button htmlType="submit" loading={lookup.isFetching}>{tr('查找', 'Find account')}</Button>
+            <Button htmlType="submit" loading={lookup.isFetching}>{tr('查找账号', 'Find account')}</Button>
+            <Button htmlType="button" loading={agents.isFetching || changingPage} onClick={() => void agents.refetch()}>{tr('刷新列表', 'Refresh agents')}</Button>
         </form>
         {lookup.isSuccess && !account && <p>{tr('未找到账号。', 'Account not found.')}</p>}
         {account && <>
@@ -44,11 +58,26 @@ export function AgentAccounts({ chinese }: { chinese: boolean }) {
                 {account.role === 'AGENT' ? tr('停用代理', 'Disable agent') : tr('启用代理', 'Enable agent')}
             </Button> : <p>{tr('此账号无法开通代理。', 'This account is ineligible.')}</p>}
         </>}
-        {(lookup.error || action.error) && <p role="alert">{tr('操作失败，请核对账号后重试。', 'Request failed. Check the account and try again.')}</p>}
+        {(lookup.error || action.error || agents.error) && <p role="alert">{tr('操作失败，请核对账号后重试。', 'Request failed. Check the account and try again.')}</p>}
+        <Table<ListedAgent> rowKey="id" dataSource={agents.data.rows} loading={agents.isFetching || changingPage}
+            locale={{ emptyText: tr('暂无已启用的代理。', 'No active agents.') }}
+            pagination={{ current: page, pageSize: 20, total: agents.data.total, showSizeChanger: false, onChange: next => startTransition(() => setPage(next)) }}
+            scroll={{ x: 560, y: 'max(220px, calc(100dvh - 280px))' }}
+            columns={[
+                { title: tr('代理邮箱', 'Agent email'), dataIndex: 'email' },
+                { title: tr('关联客户', 'Assigned customers'), align: 'right', dataIndex: 'customers', width: 140 },
+                { title: tr('操作', 'Actions'), width: 160, render: (_, agent) =>
+                    <Popconfirm title={tr('停用该代理？', 'Disable this agent?')} onConfirm={() => action.mutateAsync(agent)}>
+                        <Button danger size="small" loading={action.isPending && action.variables?.id === agent.id} disabled={action.isPending}>
+                            {tr('停用代理', 'Disable agent')}
+                        </Button>
+                    </Popconfirm>
+                }
+            ]} />
     </Card>
 }
 
-function PriceRow({ product, chinese }: { product: Price; chinese: boolean }) {
+function PriceEditor({ product, chinese }: { product: Price; chinese: boolean }) {
     const client = useQueryClient()
     const tr = (zh: string, en: string) => chinese ? zh : en
     const path = '/agent/products/' + product.id + '/price'
@@ -59,12 +88,8 @@ function PriceRow({ product, chinese }: { product: Price; chinese: boolean }) {
         onSuccess: (saved) => client.setQueryData<Price[]>(['agent-prices'], (rows) => rows?.map((row) => row.id === saved.id ? saved : row))
     })
     const stale = action.error instanceof ApiError && action.error.code === 409
-    return <tr id={'price-' + product.id}>
-        <th scope="row">{product.name}</th>
-        <td className="money">{product.currency} {product.mainPrice}</td>
-        <td className="money">{product.price}</td>
-        <td>
-            <form className="operations-toolbar" onSubmit={(event) => {
+    return <div id={'price-' + product.id}>
+            <form className="operations-toolbar admin-end-actions" onSubmit={(event) => {
                 event.preventDefault()
                 action.mutate(String(new FormData(event.currentTarget).get('price')))
             }}>
@@ -74,15 +99,14 @@ function PriceRow({ product, chinese }: { product: Price; chinese: boolean }) {
                 <Button disabled={!product.customPrice || action.isPending} onClick={() => action.mutate(null)}>{tr('恢复主站价', 'Use main store price')}</Button>
             </form>
             {action.isError && <p role="alert">{stale ? tr('商品或价格已变化，请刷新后重试。', 'Product or price changed. Refresh and try again.') : tr('保存失败，请确认售价不低于主站价。', 'Check that the price is at least the main store price.')}</p>}
-        </td>
-    </tr>
+    </div>
 }
 
 export function AgentPrices({ chinese }: { chinese: boolean }) {
     const tr = (zh: string, en: string) => chinese ? zh : en
     const [params] = useSearchParams()
     const selected = Number(params.get('product'))
-    const catalog = useQuery({ queryKey: ['agent-prices'], queryFn: () => request<Price[]>('/agent/products') })
+    const catalog = useSuspenseQuery({ queryKey: ['agent-prices'], queryFn: () => request<Price[]>('/agent/products') })
     const agent = useQuery({ queryKey: ['agent-profile'], queryFn: () => request<{ invitation: string }>('/agent/me') })
     const notices = useQuery({ queryKey: ['agent-notifications'], queryFn: () => request<{ unreadCount: number }>('/agent/notifications') })
     const [copied, setCopied] = useState('')
@@ -103,19 +127,17 @@ export function AgentPrices({ chinese }: { chinese: boolean }) {
                 <span role="status">{copied}</span>
             </>}
             <Link to="/messages">{tr('价格通知', 'Price notices')}{notices.data?.unreadCount ? ' (' + notices.data.unreadCount + ')' : ''}</Link>
-            <Button onClick={() => { void catalog.refetch(); void agent.refetch(); void notices.refetch() }}>{tr('刷新', 'Refresh')}</Button>
+            <Button loading={catalog.isFetching || agent.isFetching || notices.isFetching} onClick={() => { void catalog.refetch(); void agent.refetch(); void notices.refetch() }}>{tr('刷新', 'Refresh')}</Button>
         </div>
-        {(catalog.isPending || agent.isPending) && <p role="status">{tr('正在加载…', 'Loading…')}</p>}
         {(catalog.isError || agent.isError || notices.isError) && <p role="alert">{tr('读取失败，请刷新。', 'Could not load data. Try refreshing.')}</p>}
-        {products?.length === 0 && <p>{tr('暂无上架商品。', 'No published products.')}</p>}
-        {products && products.length > 0 && <div className="admin-table-scroll" role="region" aria-label={tr('商品定价', 'Product prices')} tabIndex={0}>
-            <table className="admin-table">
-                <thead><tr>
-                    <th>{tr('商品', 'Product')}</th><th>{tr('主站价', 'Main store price')}</th>
-                    <th>{tr('生效价', 'Effective price')}</th><th>{tr('专属价', 'Custom price')}</th>
-                </tr></thead>
-                <tbody>{products.map((product) => <PriceRow key={product.id + product.version} product={product} chinese={chinese} />)}</tbody>
-            </table>
-        </div>}
+        {products && <Table<Price> rowKey="id" dataSource={products} loading={catalog.isFetching}
+            locale={{ emptyText: tr('暂无上架商品。', 'No published products.') }} scroll={{ x: 870, y: 'max(230px, calc(100dvh - 280px))' }}
+            pagination={{ pageSize: 20, showSizeChanger: false }}
+            columns={[
+                { title: tr('商品', 'Product'), dataIndex: 'name', width: 280 },
+                { title: tr('主站价', 'Main store price'), align: 'right', render: (_, product) => <span className="money">{product.currency} {product.mainPrice}</span> },
+                { title: tr('生效价', 'Effective price'), align: 'right', render: (_, product) => <span className="money">{product.currency} {product.price}</span> },
+                { title: tr('专属价', 'Custom price'), width: 390, render: (_, product) => <PriceEditor key={product.version} product={product} chinese={chinese} /> }
+            ]} />}
     </Card>
 }

@@ -161,6 +161,7 @@
     border: 1px solid var(--color-line);
     vertical-align: top;
 }
-.help-body th {
+.help-body thead th {
+    border: 0;
     background: var(--color-primary-soft);
 }

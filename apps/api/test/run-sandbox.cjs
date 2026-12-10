@@ -16,15 +16,23 @@ async function runSuite(suite) {
     const supplierPort = process.env.SANDBOX_TEST_UPSTREAM_PORT || '43952'
     const base = 'http://127.0.0.1:' + port
     const alipay = suite === 'test/alipay-flow.cjs'
+    const otp = suite === 'test/email-auth-flow.cjs'
+    const worker = suite === 'test/sandbox-flow.cjs'
     const env = {
         ...process.env, DATABASE_URL: database.href, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: port,
         SUPER_ADMIN_EMAIL: 'admin@example.test', SHOP_SANDBOX: '1', ALIPAY_ENV: '', PROCUREMENT_ENABLED: '1', SHOP_PUBLIC_URL: base, SHOP_CURRENCY: 'CNY',
         MALL_API_BASE: 'http://127.0.0.1:' + supplierPort, MALL_APP_ID: 'fixture', MALL_APP_KEY: 'fixture',
         DELIVERY_KEY: randomBytes(32).toString('hex'), PAYOUT_KEY: '', PAYMENT_WEBHOOK_KEY: randomBytes(32).toString('hex'),
-        SHOP_EMAIL_FROM: '', RESEND_API_KEY: '', SANDBOX_MAIL_OUTBOX: '', SANDBOX_UPSTREAM_PORT: supplierPort,
+        SHOP_EMAIL_OTP: '0', SHOP_BACKGROUND_WORKER: worker ? 'external' : '', SHOP_EMAIL_FROM: '', RESEND_API_KEY: '', SANDBOX_MAIL_OUTBOX: '', SANDBOX_UPSTREAM_PORT: supplierPort,
         SANDBOX_UPSTREAM_FIXTURE: join(temporary, 'catalog.json'), SETTLEMENT_HOLD_DAYS: '0', PROMOTION_FIRST_ORDER_CNY: '1.50',
         SANDBOX_SOCIAL_FIXTURE: '1', WECHAT_APP_ID: 'fixture-wx', WECHAT_APP_SECRET: 'fixture', QQ_APP_ID: 'fixture-qq', QQ_APP_SECRET: 'fixture'
     }
+    if (otp) Object.assign(env, {
+        SHOP_EMAIL_OTP: '1', SHOP_EMAIL_OTP_KEY: randomBytes(32).toString('hex'),
+        SHOP_PUBLIC_URL: 'https://shop.example.test', SHOP_EMAIL_FROM: 'sender@example.test', RESEND_API_KEY: 'test',
+        TURNSTILE_SITE_KEY: 'fixture-site', TURNSTILE_SECRET_KEY: 'fixture-secret',
+        SANDBOX_MAIL_OUTBOX: join(temporary, 'mail.jsonl')
+    })
     if (alipay) {
         const options = { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }
         const merchant = generateKeyPairSync('rsa', options)
@@ -56,7 +64,8 @@ async function runSuite(suite) {
         await run(['node_modules/prisma/build/index.js', 'migrate', 'deploy'])
         migrated = true
         const supplierExit = start(['scripts/mock-upstream.cjs'])
-        const apiExit = start(['--require', alipay ? './test/alipay-fixture.cjs' : './test/social-provider-fixture.cjs', 'dist/main.js'])
+        const apiExit = start(['--require', alipay ? './test/alipay-fixture.cjs' : otp ? './test/email-provider-fixture.cjs' : './test/social-provider-fixture.cjs', 'dist/main.js'])
+        const workerExit = worker ? start(['dist/main.js', '--worker']) : null
         const ready = async () => {
             for (let attempt = 0; attempt < 100; attempt++) {
                 const response = await fetch(base + '/api/v1/health', { signal: AbortSignal.timeout(1000) }).catch(() => null)
@@ -66,7 +75,8 @@ async function runSuite(suite) {
             throw new Error('Sandbox API health check timed out')
         }
         await Promise.race([ready(), supplierExit.then(code => { throw new Error('Supplier exited with ' + code) }),
-            apiExit.then(code => { throw new Error('API exited with ' + code) })])
+            apiExit.then(code => { throw new Error('API exited with ' + code) }),
+            ...(workerExit ? [workerExit.then(code => { throw new Error('Worker exited with ' + code) })] : [])])
         await run([suite])
     } finally {
         for (const { child } of children) if (child.exitCode === null && child.signalCode === null) child.kill()
@@ -83,6 +93,7 @@ async function main() {
     await runSuite('test/sandbox-flow.cjs')
     await runSuite('test/account-settlement-flow.cjs')
     await runSuite('test/alipay-flow.cjs')
+    await runSuite('test/email-auth-flow.cjs')
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1 })

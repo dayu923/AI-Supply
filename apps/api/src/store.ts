@@ -69,14 +69,15 @@ export function conflict(): never {
     throw new ConflictException('Conflicting request or order state')
 }
 
-type EncryptionPurpose = 'delivery' | 'payout' | 'quote'
+type EncryptionPurpose = 'delivery' | 'payout' | 'quote' | 'product-batch'
 
 function encryptionKey(purpose: EncryptionPurpose) {
     const { DELIVERY_KEY: delivery, PAYOUT_KEY: payout } = process.env
     const key = purpose === 'delivery' ? delivery : purpose === 'payout' ? payout || delivery : delivery || payout
     if (!key || !/^[a-f0-9]{64}$/i.test(key)) throw new ServiceUnavailableException('Encryption is not configured')
     const bytes = Buffer.from(key, 'hex')
-    return purpose === 'quote' ? createHmac('sha256', bytes).update('dayu-quote-v1').digest() : bytes
+    return purpose === 'quote' || purpose === 'product-batch'
+        ? createHmac('sha256', bytes).update('dayu-' + purpose + '-v1').digest() : bytes
 }
 
 export function encryptDelivery(value: string, purpose: EncryptionPurpose = 'delivery') {

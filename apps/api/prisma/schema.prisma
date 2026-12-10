@@ -32,6 +32,7 @@ model User {
   payout       PayoutAccount?
   identities   SocialIdentity[]
   sessions     Session[]
+  trustedBrowsers TrustedBrowser[]
   quotes       Quote[]
   orderSnapshots OrderSnapshot[]
   orders       Order[]
@@ -64,8 +65,11 @@ model Product {
   price        Decimal @db.Decimal(18, 2)
   upstreamCost Decimal? @db.Decimal(18, 6)
   storefrontCost Decimal? @db.Decimal(18, 6)
+  upstreamOffShelf Boolean @default(false)
   upstreamCatalog Json?
   upstreamDetail Json?
+  racePrices Json?
+  disabledRaces String[] @default([])
   published    Boolean @default(false)
   quotes       Quote[]
   orderSnapshots OrderSnapshot[]
@@ -104,6 +108,7 @@ model OrderSnapshot {
   productId Int
   product   Product  @relation(fields: [productId], references: [id])
   code      String
+  race      String?
   name      String
   quantity  Int
   cost      Decimal  @db.Decimal(18, 6)
@@ -157,6 +162,7 @@ model Order {
   payment       Payment?
   @@unique([userId, key])
   @@index([status, nextCheck])
+  @@index([createdAt, id])
 }
 
 enum PaymentProvider {
@@ -307,6 +313,44 @@ model SiteAnnouncement {
   id      Int     @id
   title   String
   content String
+  contentMarkup String?
   enabled Boolean
   version String
+}
+
+model EmailChallenge {
+  key        String   @id
+  hash       String
+  remaining  Int
+  expiresAt  DateTime
+  resendAt   DateTime
+
+  @@index([expiresAt])
+}
+
+model AuthRateBucket {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model TrustedBrowser {
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model BackgroundTask {
+  name          String   @id
+  owner         String?
+  leaseUntil    DateTime?
+  lastSucceeded DateTime?
+  lastFailed    DateTime?
+  failedCount   Int      @default(0)
 }

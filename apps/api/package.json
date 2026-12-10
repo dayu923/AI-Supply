@@ -4,6 +4,7 @@
     "scripts": {
         "dev": "prisma generate && node scripts/dev.cjs",
         "start": "node --env-file-if-exists=.env dist/main.js",
+        "start:worker": "node --env-file-if-exists=.env dist/main.js --worker",
         "build": "prisma generate && tsc",
         "typecheck": "prisma generate && tsc --noEmit",
         "test": "npm run build && node --test test/*.test.cjs",
@@ -16,12 +17,15 @@
         "@nestjs/platform-express": "^11.1.0",
         "@prisma/client": "6.19.0",
         "alipay-sdk": "^4.14.0",
+        "htmlparser2": "^12.0.0",
         "reflect-metadata": "^0.2.2",
-        "rxjs": "^7.8.2"
+        "rxjs": "^7.8.2",
+        "sanitize-html": "^2.18.2"
     },
     "devDependencies": {
         "@types/express": "^5.0.6",
         "@types/node": "^24.0.0",
+        "@types/sanitize-html": "^2.16.2",
         "prisma": "6.19.0",
         "typescript": "^5.9.3"
     }

@@ -60,7 +60,7 @@
 .account-center .service-input { min-width: 0; }
 .account-inline .service-input { width: min(100%, 180px); }
 .account-center a:not(.button-primary) { color: var(--color-primary-dark); }
-.account-upload:has(:focus-visible), .account-methods label:has(:focus-visible) {
+.account-methods label:has(:focus-visible) {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
 }
@@ -70,9 +70,10 @@
 .account-payout-form { display: grid; gap: 12px; }
 .account-payout-form > button { justify-self: start; }
 .account-payout-form > [role] { margin: 0; }
-.account-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.account-payout-form .account-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .account-methods label {
     display: flex;
+    margin: 0;
     align-items: center;
     gap: 8px;
     min-height: var(--control-height);
@@ -83,11 +84,12 @@
     cursor: pointer;
 }
 .account-methods label:has(:checked) { background: var(--color-primary-soft); border-color: var(--color-primary); color: var(--color-primary-dark); font-weight: 650; }
-.account-method-dot { width: 12px; height: 12px; border: 1px solid var(--color-muted); border-radius: 50%; }
-.account-methods label:has(:checked) .account-method-dot { border-color: var(--color-primary); box-shadow: inset 0 0 0 2px var(--color-primary-soft); background: var(--color-primary); }
-.account-upload {
+.account-payout-form .account-upload {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
+    height: auto;
+    text-align: start;
     gap: 12px;
     min-height: 70px;
     padding: 10px 13px;
@@ -97,10 +99,10 @@
     color: var(--color-primary-dark);
     cursor: pointer;
 }
-.account-upload:hover { background: var(--color-primary-soft); border-color: var(--color-primary); }
+.account-payout-form .account-upload:not(:disabled):hover { background: var(--color-primary-soft); border-color: var(--color-primary); }
 .account-upload > svg, .account-upload > img { flex: none; }
 .account-upload > img { width: 54px; height: 54px; object-fit: contain; border-radius: 4px; background: #fff; }
-.account-upload > span { min-width: 0; }
+.account-upload > span { min-width: 0; white-space: normal; }
 .account-upload strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .account-order-counts, .account-share {
@@ -167,11 +169,9 @@
     color: var(--color-ink);
     box-shadow: var(--shadow-float);
 }
-.account-dialog::backdrop { background: #13254670; }
 .account-dialog form { display: grid; gap: 13px; }
 .account-dialog label { display: grid; gap: 5px; font-size: var(--text-label); color: var(--color-ink); }
 .account-dialog-actions { justify-self: end; margin-top: 6px; }
-.account-center .account-close { min-width: var(--control-height); padding-inline: 0; }
 
 @media (max-width: 700px) {
     .account-center { grid-template-columns: minmax(0, 1fr); gap: 12px; }

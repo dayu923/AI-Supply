@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Check, ChevronDown, KeyRound, QrCode, Upload, Wallet, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, KeyRound, QrCode, Upload as UploadIcon, Wallet } from 'lucide-react'
+import { Button, Input, Radio, Upload, type InputRef } from 'antd'
 import { useServiceText } from '../components/ServicePieces'
+import { PageLoading } from '../components/PageLoading'
+import { DialogClose } from '../components/DialogClose'
 import { ApiError, request } from '../lib/api'
 import { orderPath } from '../lib/checkout'
 import { useSession, useSignOut, type SessionUser } from '../lib/session'
@@ -29,7 +32,7 @@ export function Account() {
     const session = useSession()
     const { locale } = useServiceText()
     const zh = locale === 'zh'
-    if (session.isPending) return <p role="status">{zh ? '正在读取账户…' : 'Loading account…'}</p>
+    if (session.isPending) return <PageLoading label={zh ? '正在读取账户…' : 'Loading account…'} />
     if (!session.data) return session.error instanceof ApiError && session.error.code === 401
         ? <Link to="/auth">{zh ? '登录账户' : 'Sign in'}</Link>
         : <button className="secondary-button" onClick={() => session.refetch()}>{zh ? '重新读取账户' : 'Retry'}</button>
@@ -39,7 +42,7 @@ export function Account() {
 function PasswordButton({ tr }: { tr: Translate }) {
     const dialog = useRef<HTMLDialogElement>(null)
     const form = useRef<HTMLFormElement>(null)
-    const currentPassword = useRef<HTMLInputElement>(null)
+    const currentPassword = useRef<InputRef>(null)
     const [mismatch, setMismatch] = useState(false)
     const client = useQueryClient()
     const navigate = useNavigate()
@@ -63,17 +66,17 @@ function PasswordButton({ tr }: { tr: Translate }) {
 
     return <>
         <button className="secondary-button" type="button" onClick={() => { dialog.current?.showModal(); currentPassword.current?.focus() }}><KeyRound size={15} aria-hidden="true" />{tr('修改密码', 'Change password')}</button>
-        <dialog className="account-dialog" ref={dialog} aria-labelledby="account-password-title"
+        <dialog className="account-dialog glass-dialog-panel" ref={dialog} aria-labelledby="account-password-title"
             onCancel={event => { if (action.isPending) event.preventDefault() }}
             onClose={() => { form.current?.reset(); action.reset(); setMismatch(false) }}>
-            <div className="account-heading">
+            <div className="dialog-heading">
                 <h2 id="account-password-title">{tr('修改密码', 'Change password')}</h2>
-                <button type="button" className="secondary-button account-close" disabled={action.isPending} aria-label={tr('关闭', 'Close')} onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button>
+                <DialogClose disabled={action.isPending} label={tr('关闭', 'Close')} onClose={() => dialog.current?.close()} />
             </div>
             <form ref={form} onSubmit={submit}>
-                <label>{tr('当前密码', 'Current password')}<input className="service-input" ref={currentPassword} name="currentPassword" type="password" autoComplete="current-password" required maxLength={128} /></label>
-                <label>{tr('新密码（至少 12 位）', 'New password (12+ characters)')}<input className="service-input" name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} /></label>
-                <label>{tr('确认新密码', 'Confirm new password')}<input className="service-input" name="confirmation" type="password" autoComplete="new-password" required minLength={12} maxLength={128} /></label>
+                <label>{tr('当前密码', 'Current password')}<Input.Password className="service-input" ref={currentPassword} name="currentPassword" autoComplete="current-password" required maxLength={128} /></label>
+                <label>{tr('新密码（至少 12 位）', 'New password (12+ characters)')}<Input.Password className="service-input" name="password" autoComplete="new-password" required minLength={12} maxLength={128} /></label>
+                <label>{tr('确认新密码', 'Confirm new password')}<Input.Password className="service-input" name="confirmation" autoComplete="new-password" required minLength={12} maxLength={128} /></label>
                 {mismatch ? <p role="alert">{tr('两次输入的新密码不一致。', 'New passwords do not match.')}</p>
                     : action.isError && <p role="alert">{action.error instanceof ApiError && action.error.code === 403
                         ? tr('当前密码不正确。', 'Current password is incorrect.') : tr('修改失败，请重试。', 'Could not change password. Try again.')}</p>}
@@ -96,9 +99,11 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
     const socialKey = ['social-bindings', user.id]
     const overview = useQuery({ queryKey: key, queryFn: () => request<Overview>('/account/overview') })
     const providers = useQuery({ queryKey: socialKey, queryFn: () => request<Provider[]>('/account/social') })
+    const emailSettings = useQuery({ queryKey: ['auth-settings'], queryFn: () => request<{ siteKey: string | null }>('/auth/settings'),
+        enabled: overview.data?.verified === false, retry: false })
     const [destination, setDestination] = useState('/')
     const [shareFeedback, setShareFeedback] = useState('')
-    const [preview, setPreview] = useState<{ url: string; name: string } | null>(null)
+    const [preview, setPreview] = useState<{ url: string; file: File } | null>(null)
     const [fileError, setFileError] = useState('')
     const [retryKey, setRetryKey] = useState(() => crypto.randomUUID())
     useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url) }, [preview])
@@ -119,11 +124,18 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
         const form = event.currentTarget
         const fields = new FormData(form)
         const upload = path === '/account/payout-account'
+        if (upload) {
+            if (!preview) return
+            fields.set('image', preview.file)
+        }
         action.mutate({
             path,
             body: upload ? fields : Object.fromEntries(fields),
             idempotency: path === '/account/withdrawals' ? retryKey : undefined
-        }, { onSuccess: () => { form.reset(); if (upload) setPreview(null) } })
+        }, { onSuccess: () => {
+            if (upload) setPreview(null)
+            else form.reset()
+        } })
     }
 
     function feedback(path: string, success: string) {
@@ -136,7 +148,7 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
     const date = (value: string) => new Date(value).toLocaleDateString(zh ? 'zh-CN' : 'en')
     const channelName = (channel: PayoutChannel) => channel === 'ALIPAY' ? tr('支付宝', 'Alipay') : tr('微信', 'WeChat')
     const data = overview.data
-    if (overview.isPending) return <p role="status">{tr('正在读取账户数据…', 'Loading account…')}</p>
+    if (overview.isPending) return <PageLoading label={tr('正在读取账户数据…', 'Loading account…')} />
     if (overview.isError || !data) return <button className="secondary-button" onClick={() => overview.refetch()}>{tr('读取失败，重试', 'Could not load. Retry')}</button>
 
     const available = Number(data.wallet.available) > 0
@@ -148,7 +160,7 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
         url.searchParams.set(type, code)
         const label = type === 'ref' ? tr('代理邀请链接', 'Agent invitation link') : tr('推广链接', 'Referral link')
         return <div className="account-share">
-            <input className="service-input" readOnly aria-label={label} value={url.href} onFocus={event => event.currentTarget.select()} />
+            <Input className="service-input" readOnly aria-label={label} value={url.href} onFocus={event => event.currentTarget.select()} />
             <button className="secondary-button" type="button" onClick={async () => {
                 try { await navigator.clipboard.writeText(url.href); setShareFeedback(tr('链接已复制', 'Link copied')) }
                 catch { setShareFeedback(tr('请选中链接后复制', 'Select the link and copy it')) }
@@ -168,7 +180,7 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
             </dl>
             {Number(data.wallet.debt) > 0 && <p className="account-muted">{tr('待抵扣', 'Outstanding offset')} {money(data.wallet.debt)}</p>}
             {data.payout?.verified && available ? <form className="account-inline" onSubmit={e => submit(e, '/account/withdrawals')}>
-                <input className="service-input money-input" name="amount" type="number" min=".01" step=".01" max={data.wallet.available} required aria-label={tr('提现金额（元）', 'Payout amount (CNY)')} placeholder={tr('提现金额（元）', 'Payout amount (CNY)')} />
+                <Input className="service-input money-input" name="amount" type="number" min=".01" step=".01" max={data.wallet.available} required aria-label={tr('提现金额（元）', 'Payout amount (CNY)')} placeholder={tr('提现金额（元）', 'Payout amount (CNY)')} />
                 <button className="button-primary" type="submit" disabled={action.isPending}>{tr('申请提现', 'Request payout')}</button>
             </form> : available && <p className="account-muted account-withdraw-note">{tr('收款码核验后可申请提现。', 'You can withdraw once your payout code is verified.')}</p>}
             {feedback('/account/withdrawals', tr('提现申请已提交。', 'Payout requested.'))}
@@ -182,30 +194,26 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
                 </span>}
             </div>
             <form className="account-payout-form" onSubmit={e => submit(e, '/account/payout-account')}>
-                <fieldset className="account-methods">
-                    <legend className="sr-only">{tr('收款方式', 'Payout method')}</legend>
-                    {payoutChannels.map(channel => <label key={channel}>
-                        <input className="sr-only" type="radio" name="channel" value={channel} defaultChecked={channel === (data.payout?.channel ?? 'ALIPAY')} />
-                        <span className="account-method-dot" aria-hidden="true" />{channelName(channel)}
-                    </label>)}
-                </fieldset>
-                <label className="account-upload">
-                    <input className="sr-only" name="image" type="file" accept="image/png,image/jpeg" required aria-label={tr('选择收款码图片', 'Select payout code image')} onChange={event => {
-                        const file = event.currentTarget.files?.[0]
+                <Radio.Group key={data.payout?.channel} className="account-methods" name="channel"
+                    aria-label={tr('收款方式', 'Payout method')} defaultValue={data.payout?.channel ?? 'ALIPAY'}
+                    options={payoutChannels.map(channel => ({ value: channel, label: channelName(channel) }))} />
+                <Upload accept="image/png,image/jpeg" showUploadList={false} disabled={action.isPending}
+                    beforeUpload={file => {
                         setFileError('')
-                        if (!file) { setPreview(null); return }
                         if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 2 * 1024 * 1024 || file.size === 0) {
-                            event.currentTarget.value = ''
                             setPreview(null)
                             setFileError(tr('请选择 2 MB 以内的 PNG 或 JPG 图片。', 'Choose a PNG or JPG image up to 2 MB.'))
-                            return
+                            return Upload.LIST_IGNORE
                         }
-                        setPreview({ url: URL.createObjectURL(file), name: file.name })
-                    }} />
-                    {preview ? <img src={preview.url} alt={tr('待上传收款码预览', 'Selected payout code preview')} /> : <Upload size={21} aria-hidden="true" />}
-                    <span><strong>{preview ? preview.name : tr('选择收款码图片', 'Select payout code image')}</strong>
-                        <small>{preview ? tr('点击更换图片', 'Click to replace') : 'PNG / JPG · ≤ 2 MB'}</small></span>
-                </label>
+                        setPreview({ url: URL.createObjectURL(file), file })
+                        return false
+                    }}>
+                    <Button block className="account-upload" disabled={action.isPending}>
+                        {preview ? <img src={preview.url} alt={tr('待上传收款码预览', 'Selected payout code preview')} /> : <UploadIcon size={21} aria-hidden="true" />}
+                        <span><strong>{preview ? preview.file.name : tr('选择收款码图片', 'Select payout code image')}</strong>
+                            <small>{preview ? tr('点击更换图片', 'Click to replace') : 'PNG / JPG · ≤ 2 MB'}</small></span>
+                    </Button>
+                </Upload>
                 {fileError && <p role="alert">{fileError}</p>}
                 <button className="button-primary" type="submit" disabled={!preview || action.isPending}>{data.payout ? tr('更新并提交核验', 'Update and submit') : tr('上传收款码', 'Upload payout code')}</button>
                 {feedback('/account/payout-account', tr('收款码已提交核验。', 'Payout code submitted for review.'))}
@@ -249,7 +257,7 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
             </div>
             {(data.ref || data.promo) && <details className="account-record">
                 <summary>{tr('分享指定商品', 'Share a specific product')} <ChevronDown size={15} aria-hidden="true" /></summary>
-                <input className="service-input" aria-label={tr('本站商品网址', 'Store product URL')} placeholder={tr('粘贴本站商品网址', 'Paste a store product URL')} onChange={event => {
+                <Input className="service-input" aria-label={tr('本站商品网址', 'Store product URL')} placeholder={tr('粘贴本站商品网址', 'Paste a store product URL')} onChange={event => {
                     try {
                         const url = new URL(event.target.value.trim() || '/', window.location.origin)
                         setDestination(url.origin === window.location.origin && /^(\/|\/product\/\d+\/\d+)$/.test(url.pathname) ? url.pathname : '')
@@ -286,14 +294,18 @@ function Dashboard({ user, zh }: { user: SessionUser; zh: boolean }) {
             </div>
             <div className="account-settings-row">
                 <span>{data.verified ? tr('邮箱已验证', 'Email verified') : tr('邮箱未验证', 'Email unverified')}</span>
-                {!data.verified && <button className="secondary-button" disabled={action.isPending} onClick={() => action.mutate({ path: '/auth/verify/request', body: { email: user.email } })}>{tr('发送验证邮件', 'Send verification email')}</button>}
+                {!data.verified && emailSettings.isSuccess && (emailSettings.data.siteKey
+                    ? <Link className="secondary-button" to="/auth?returnTo=%2Faccount">{tr('登录并输入验证码', 'Sign in with an email code')}</Link>
+                    : <button className="secondary-button" disabled={action.isPending} onClick={() => action.mutate({ path: '/auth/verify/request', body: { email: user.email } })}>
+                        {tr('发送验证邮件', 'Send verification email')}
+                    </button>)}
                 {feedback('/auth/verify/request', tr('验证邮件已请求。', 'Verification email requested.'))}
             </div>
             {providers.isError && <button className="secondary-button" onClick={() => providers.refetch()}>{tr('重新读取绑定状态', 'Retry connected accounts')}</button>}
             {providers.data?.map(p => <div className="account-settings-row" key={p.provider}>
                 <span>{p.provider === 'qq' ? 'QQ' : tr('微信', 'WeChat')} <small>{p.bound ? tr('已绑定', 'Connected') : p.available ? tr('未绑定', 'Not connected') : tr('暂未开放', 'Unavailable')}</small></span>
                 {p.bound ? <details><summary>{tr('解绑', 'Disconnect')}</summary><form className="account-inline" onSubmit={e => submit(e, '/account/social/' + p.provider + '/unbind')}>
-                    <input className="service-input" name="password" type="password" autoComplete="current-password" aria-label={tr('当前密码', 'Current password')} placeholder={tr('当前密码', 'Current password')} required /><button className="secondary-button" disabled={action.isPending}>{tr('确认解绑', 'Disconnect')}</button>
+                    <Input.Password className="service-input" name="password" autoComplete="current-password" aria-label={tr('当前密码', 'Current password')} placeholder={tr('当前密码', 'Current password')} required /><button className="secondary-button" disabled={action.isPending}>{tr('确认解绑', 'Disconnect')}</button>
                 </form></details>
                     : provider === p.provider && params.get('code') ? <button className="secondary-button" disabled={action.isPending} onClick={() => action.mutate({ path: '/account/social/' + p.provider + '/complete', body: { code: params.get('code'), state: params.get('state') } })}>{tr('确认绑定', 'Confirm connection')}</button>
                     : p.available && <button className="secondary-button" disabled={action.isPending} onClick={() => action.mutate({ path: '/account/social/' + p.provider + '/start', body: {} })}>{tr('前往授权', 'Authorize')}</button>}

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { create } from 'zustand'
 import { ArrowUpRight, PackageOpen, Search } from 'lucide-react'
+import { Input } from 'antd'
 import { Card } from '@dayu/ui'
 import { filterProducts, getCategories, getProducts, type Product } from '../lib/catalog'
 import type { zh } from '../i18n/messages/site'
@@ -93,12 +94,18 @@ function ProductCard({
 function ProductSkeletons() {
     return (
         <div className="product-grid" aria-hidden="true">
-            {Array.from({ length: 6 }, (_, index) => (
+            {Array.from({ length: 4 }, (_, index) => (
                 <div className="product-motion" key={index}>
                     <Card className="product-card product-skeleton">
                         <div className="product-cover" />
-                        <span />
-                        <span />
+                        <div className="product-body">
+                            <span className="skeleton-line product-skeleton-title" />
+                            <span className="skeleton-line product-skeleton-tag" />
+                            <div className="product-bottom">
+                                <span className="skeleton-line product-skeleton-price" />
+                                <span className="skeleton-line product-skeleton-action" />
+                            </div>
+                        </div>
                     </Card>
                 </div>
             ))}
@@ -126,8 +133,8 @@ function ProductResults({ query, products, search = '', recommended = false, cat
     categoryName?: string
 }) {
     const { site: t } = useI18n()
-    if (query.isPending || query.isFetching) return <div role="status" aria-label={t.loadingProducts}><ProductSkeletons /></div>
-    if (query.isError) return <Status title={t.productsError} detail={t.productsErrorDetail} retryLabel={t.retry} retry={() => void query.refetch()} />
+    if (query.isPending) return <div role="status" aria-label={t.loadingProducts}><ProductSkeletons /></div>
+    if (query.isError && !query.data) return <Status title={t.productsError} detail={t.productsErrorDetail} retryLabel={t.retry} retry={() => void query.refetch()} />
     if (!products.length) return <Status
         title={search ? t.searchEmpty : recommended ? t.recommendedEmpty : t.productsEmpty}
         detail={search ? t.searchEmptyDetail : recommended ? t.categoriesEmptyDetail : t.productsEmptyDetail}
@@ -180,11 +187,10 @@ export function Catalog() {
                     </div>
                 </div>
             )}
-            <label className="catalog-search">
-                <Search aria-hidden="true" />
-                <input className="product-search" type="search" value={search}
-                    onChange={(event) => setSearch(event.target.value)} placeholder={t.searchProducts} aria-label={t.searchProducts} />
-            </label>
+            <div className="catalog-search">
+                <Input className="product-search" prefix={<Search aria-hidden="true" />} type="search" value={search}
+                    onChange={event => setSearch(event.target.value)} placeholder={t.searchProducts} aria-label={t.searchProducts} />
+            </div>
         </div>
         {categoriesQuery.isPending ? (
             <div role="status" aria-label={t.loadingCategories}><ProductSkeletons /></div>

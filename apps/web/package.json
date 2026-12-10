@@ -12,8 +12,10 @@
     "dependencies": {
         "@dayu/ui": "workspace:*",
         "@tanstack/react-query": "^5.90.0",
+        "@tiptap/pm": "^3.35.2",
+        "@tiptap/react": "^3.35.2",
+        "@tiptap/starter-kit": "^3.35.2",
         "antd": "^6.7.2",
-        "axios": "^1.13.0",
         "framer-motion": "13.2.0",
         "i18next": "^27.2.10",
         "lucide-react": "^1.77.0",

@@ -1,0 +1,4 @@
+BEGIN;
+ALTER TABLE "Product" ADD COLUMN "racePrices" JSONB;
+ALTER TABLE "OrderSnapshot" ADD COLUMN "race" TEXT;
+COMMIT;

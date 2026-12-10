@@ -43,4 +43,6 @@ test('checkout sign-in preserves a local product and quantity, and rejects exter
     assert.equal(checkoutReturn(orderPath), orderPath)
     assert.equal(checkoutReturn('/orders?id=6127394d-5f1d-49d8-bd92-d44ae18acdcc'), orderPath)
     assert.equal(checkoutReturn('/admin/announcement'), '/admin/announcement')
+    const query = new URLSearchParams({ quantity: '2', race: 'plus（质保首登）' })
+    assert.equal(checkoutReturn('/product/12/34?' + query), '/product/12/34?' + query)
 })

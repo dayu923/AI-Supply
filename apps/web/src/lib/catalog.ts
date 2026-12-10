@@ -17,6 +17,7 @@ export type Product = {
     categoryName?: string
     cover?: string | null
     tags?: string[]
+    options?: { race: string; price: string; available?: boolean }[]
     stock?: string | number | null
     deliveryWay?: 0 | 1 | null
     description?: string | null
@@ -25,6 +26,7 @@ export type Product = {
     refundTerms?: string | null
     descriptionMarkup?: string | null
     checkoutAvailable?: boolean
+    checkoutNotice?: string
 }
 
 function parseList<T>(body: unknown, isItem: (value: unknown) => value is T): T[] {
@@ -63,8 +65,11 @@ function isProduct(value: unknown): value is Product {
         (!('cover' in value) || value.cover === null || typeof value.cover === 'string') &&
         (!('tags' in value) || (Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === 'string'))) &&
         (!('stock' in value) || value.stock === null || typeof value.stock === 'number' || typeof value.stock === 'string') &&
+        (!('options' in value) || (Array.isArray(value.options) && value.options.every(option =>
+            option && typeof option.race === 'string' && typeof option.price === 'string' && (option.available === undefined || typeof option.available === 'boolean')))) &&
         (!('deliveryWay' in value) || value.deliveryWay === null || value.deliveryWay === 0 || value.deliveryWay === 1) &&
         (!('checkoutAvailable' in value) || typeof value.checkoutAvailable === 'boolean') &&
+        (!('checkoutNotice' in value) || typeof value.checkoutNotice === 'string') &&
         (!('description' in value) || value.description === null || typeof value.description === 'string') &&
         (!('descriptionMarkup' in value) || value.descriptionMarkup === null || typeof value.descriptionMarkup === 'string')
     )

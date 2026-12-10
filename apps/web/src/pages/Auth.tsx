@@ -1,11 +1,13 @@
 import { forgetInvitation, useInvitation } from '../lib/invitation'
-import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Checkbox, Input } from 'antd'
 import { ApiError, request } from '../lib/api'
 import { sessionKey, type SessionUser } from '../lib/session'
 import { checkoutReturn } from '../lib/checkout'
 import { useServiceText } from '../components/ServicePieces'
+import { Turnstile } from '../components/Turnstile'
 
 export function Auth() {
     const { locale } = useServiceText()
@@ -29,9 +31,50 @@ export function Auth() {
     const [verificationRequired, setVerificationRequired] = useState(false)
     const [emailAction, setEmailAction] = useState<'verify' | 'reset' | null>(null)
     const tr = (cn: string, en: string) => (zh ? cn : en)
+    const settings = useQuery({ queryKey: ['auth-settings'], queryFn: () => request<{ siteKey: string | null }>('/auth/settings'), enabled: !verifyToken && !resetToken, retry: false })
+    const siteKey = settings.data?.siteKey
+    const [codeSent, setCodeSent] = useState(false)
+    const [countdown, setCountdown] = useState(0)
+    const [resending, setResending] = useState(false)
+    const [trustAvailable, setTrustAvailable] = useState(false)
+    const [captcha, setCaptcha] = useState('')
+    const [widget, setWidget] = useState(0)
+    const captchaAction = emailAction === 'reset' ? 'reset' : registration ? 'register' : 'login'
+    const needsCaptcha = Boolean(siteKey && !verifyToken && !resetToken && (!codeSent || resending))
+    useEffect(() => {
+        if (!countdown) return
+        const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000)
+        return () => window.clearTimeout(timer)
+    }, [countdown])
+
+    function resetChallenge() {
+        setCodeSent(false)
+        setCountdown(0)
+        setResending(false)
+        setTrustAvailable(false)
+        setCaptcha('')
+        setWidget(value => value + 1)
+    }
+
+    function codeRequested() {
+        setCodeSent(true)
+        setResending(false)
+        setCountdown(60)
+        setNotice(tr('验证码已发送，10 分钟内有效。', 'Check your email. Your code is valid for 10 minutes.'))
+    }
+
+    async function signedIn(user: SessionUser) {
+        await cache.cancelQueries({ queryKey: sessionKey })
+        forgetInvitation()
+        cache.setQueryData(sessionKey, user)
+        navigate(returnTo, { replace: true })
+    }
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         const fields = Object.fromEntries(new FormData(event.currentTarget))
+        if (needsCaptcha && !captcha) return
+        if (needsCaptcha) fields.captcha = captcha
+        if (resending) delete fields.code
         setPending(true)
         setError('')
         setInvalidInvitation(false)
@@ -50,12 +93,18 @@ export function Auth() {
                 return
             }
             if (emailAction) {
-                await request('/auth/' + emailAction + '/request', { email: fields.email })
+                await request('/auth/' + emailAction + '/request', { email: fields.email, captcha: fields.captcha })
                 setNotice(tr('如果该邮箱符合条件，你会收到一封邮件。', 'If this address is eligible, you’ll receive an email.'))
                 return
             }
             if (registration) {
-                const result = await request<{ verificationRequired: boolean }>('/auth/register', { ...fields, ...(!ignoreInvite ? Object.fromEntries(invite) : {}) })
+                if (siteKey && (!codeSent || resending)) {
+                    await request('/auth/register/request', { email: fields.email, captcha })
+                    codeRequested()
+                    return
+                }
+                const result = await request<SessionUser & { verificationRequired: boolean }>('/auth/register', { ...fields, ...(!ignoreInvite ? Object.fromEntries(invite) : {}) })
+                if (siteKey) return await signedIn(result)
                 if (result.verificationRequired) {
                     setRegistration(false)
                     setVerificationRequired(true)
@@ -63,23 +112,30 @@ export function Auth() {
                     return
                 }
             }
-            const user = await request<SessionUser>('/auth/login', fields)
-            await cache.cancelQueries({ queryKey: sessionKey })
-            forgetInvitation()
-            cache.setQueryData(sessionKey, user)
-            navigate(returnTo, { replace: true })
+            const user = await request<SessionUser | { codeRequired: true; trustAvailable: boolean }>('/auth/login', { ...fields, trust: fields.trust === 'on' })
+            if ('codeRequired' in user) {
+                setTrustAvailable(user.trustAvailable)
+                codeRequested()
+                return
+            }
+            await signedIn(user)
         } catch (failure) {
             switch (failure instanceof ApiError ? failure.code : 0) {
                 case 400:
                     if (registration && failure instanceof ApiError && failure.message === 'Invalid invitation') {
                         setInvalidInvitation(true)
                         setError(tr('邀请链接已失效，可继续普通注册。', 'This invitation has expired. You can register directly.'))
-                    } else setError(tr('提交内容或链接无效。', 'Invalid details or link.'))
+                    } else if (codeSent) setError(tr('验证码不正确或已过期。', 'The email code is invalid or expired.'))
+                    else setError(tr('提交内容或链接无效。', 'Invalid details or link.'))
                     break
                 case 401:
                     setError(zh ? '邮箱或密码错误。' : 'Incorrect email or password.')
                     break
                 case 403:
+                    if (siteKey) {
+                        setError(tr('请重新完成人机验证。', 'Complete the human verification again.'))
+                        break
+                    }
                     setVerificationRequired(true)
                     setError(tr('请先验证邮箱，可在下方重新发送。', 'Verify your email first. You can request a new link below.'))
                     break
@@ -100,6 +156,10 @@ export function Auth() {
                     )
             }
         } finally {
+            if (needsCaptcha) {
+                setCaptcha('')
+                setWidget(value => value + 1)
+            }
             setPending(false)
         }
     }
@@ -120,6 +180,8 @@ export function Auth() {
                 : login
     function changeMode(mode: 'verify' | 'reset' | null, signUp = false) {
         if (verifyToken || resetToken) navigate('/auth' + location.search, { replace: true })
+        resetChallenge()
+        setVerificationRequired(false)
         setEmailAction(mode)
         setRegistration(signUp)
         setError('')
@@ -141,23 +203,42 @@ export function Auth() {
                     {!verifyToken && !resetToken && (
                         <div className="auth-field">
                             <label htmlFor="auth-email">{tr('邮箱', 'Email')}</label>
-                            <input id="auth-email" name="email" type="email" autoComplete="email" required />
+                            <Input className="auth-control" id="auth-email" name="email" type="email" autoComplete="email" readOnly={codeSent || pending} required />
                         </div>
                     )}
                     {!verifyToken && !emailAction && (
                         <div className="auth-field">
                             <label htmlFor="auth-password">{resetToken ? tr('新密码', 'New password') : tr('密码', 'Password')}</label>
-                            <input
+                            <Input.Password
+                                className="auth-control"
                                 id="auth-password"
                                 name="password"
-                                type="password"
                                 autoComplete={registration || resetToken ? 'new-password' : 'current-password'}
                                 minLength={registration || resetToken ? 12 : 1}
                                 maxLength={128}
+                                readOnly={codeSent && !registration || pending}
                                 required
                             />
                         </div>
                     )}
+                    {siteKey && codeSent && !resending && !emailAction && <div className="auth-field">
+                        <label htmlFor="auth-code">{tr('邮箱验证码', 'Email code')}</label>
+                        <Input className="auth-control" id="auth-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+                            maxLength={6} required autoFocus />
+                        {!registration && trustAvailable && <Checkbox name="trust" value="on" className="auth-trust">
+                            {tr('信任此浏览器 3 天', 'Trust this browser for 3 days')}
+                        </Checkbox>}
+                        <div className="auth-switch">
+                            <button type="button" disabled={pending || countdown > 0} onClick={() => setResending(true)}>
+                                {countdown ? tr('重新发送', 'Resend') + ' (' + countdown + 's)' : tr('重新发送验证码', 'Resend code')}
+                            </button>
+                            <button type="button" disabled={pending} onClick={resetChallenge}>{tr('修改邮箱', 'Change email')}</button>
+                        </div>
+                    </div>}
+                    {needsCaptcha && siteKey && <Turnstile key={captchaAction + ':' + widget} siteKey={siteKey} action={captchaAction} chinese={zh} onToken={setCaptcha} />}
+                    {settings.isError && !verifyToken && !resetToken && <p role="alert">{tr('验证服务暂不可用。', 'Verification is temporarily unavailable.')}
+                        <button type="button" className="secondary-button" onClick={() => void settings.refetch()}>{tr('重试', 'Retry')}</button>
+                    </p>}
                     {error && (
                         <p className="form-error" role="alert">
                             {error}
@@ -168,8 +249,11 @@ export function Auth() {
                             {notice}
                         </p>
                     )}
-                    <button id="auth-submit-button" className="button-primary auth-submit-button" disabled={pending}>
-                        {pending ? tr('处理中…', 'Working…') : emailAction ? tr('发送邮件', 'Send email') : action}
+                    <button id="auth-submit-button" className="button-primary auth-submit-button" aria-busy={pending} disabled={pending || (needsCaptcha && !captcha) || (!verifyToken && !resetToken && !settings.isSuccess)}>
+                        {pending && <span className="auth-spinner" aria-hidden="true" />}
+                        {emailAction ? tr('发送邮件', 'Send email')
+                            : siteKey && !verifyToken && !resetToken && (resending || registration && !codeSent)
+                              ? tr('发送验证码', 'Send code') : action}
                     </button>
                 </form>
                 <div className="auth-switch">
@@ -183,7 +267,7 @@ export function Auth() {
                         <button type="button" disabled={pending} onClick={() => changeMode('reset')}>
                             {tr('忘记密码', 'Forgot password')}
                         </button>
-                        {verificationRequired && (
+                        {verificationRequired && !siteKey && (
                             <button type="button" disabled={pending} onClick={() => changeMode('verify')}>
                                 {tr('重新发送验证邮件', 'Resend verification email')}
                             </button>

@@ -5,7 +5,7 @@ import { Handshake, Menu, MessageCircle, X } from 'lucide-react'
 import { Brand, LanguageSwitch } from '@dayu/ui'
 import { useSession } from '../lib/session'
 import { useI18n } from '../i18n'
-import { ListSkeleton } from '../components/Skeleton'
+import { PageLoading } from '../components/PageLoading'
 import { AccountMenu } from './AccountMenu'
 import { Announcement } from '../components/Announcement'
 
@@ -145,7 +145,7 @@ export function SiteLayout() {
                     transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}
                     onAnimationComplete={() => { if (location.hash) scrollToAnchor(location.hash) }}
                 >
-                    <Suspense fallback={<ListSkeleton label={service.loading} />}>{outlet}</Suspense>
+                    <Suspense fallback={<PageLoading label={service.loading} />}>{outlet}</Suspense>
                 </motion.div>
             </main>
             <footer id="footer">

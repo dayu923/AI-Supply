@@ -51,6 +51,7 @@ function PaymentDetails({ order, zh, refresh }: { order: Order; zh: boolean; ref
         <section className="surface-card order-panel">
             <header><h2>{zh ? '订单信息' : 'Order information'}</h2><Status order={order} zh={zh} /></header>
             <h3>{order.name}</h3>
+            {order.race && <p>{order.race}</p>}
             <dl>
                 <div><dt>{zh ? '订单号' : 'Order ID'}</dt><dd>{order.id}</dd></div>
                 <div><dt>{zh ? '数量' : 'Quantity'}</dt><dd>{order.quantity}</dd></div>
@@ -104,6 +105,11 @@ function OrdersSignIn({ returnTo, zh }: { returnTo: string; zh: boolean }) {
     return <Link className="secondary-button" to={signInLink(returnTo)}>{zh ? '登录查看订单' : 'Sign in to view orders'}</Link>
 }
 
+function shouldPoll(order: Order) {
+    return (order.status === 'AWAITING_PAYMENT' && !order.paymentClosed && Date.parse(order.expiresAt) > Date.now()) ||
+        order.status === 'PAID' || order.status === 'RECONCILING' || order.status === 'REVIEW'
+}
+
 export function OrderDetails() {
     const { locale, t } = useServiceText()
     const zh = locale === 'zh'
@@ -117,7 +123,7 @@ export function OrderDetails() {
     const detail = useQuery({
         queryKey: ['shop-orders', session.data?.id, 'detail', orderId],
         enabled: session.isSuccess && Boolean(orderId), queryFn: () => request<Order>(path),
-        refetchOnMount: 'always', refetchInterval: 10_000
+        refetchOnMount: 'always', refetchInterval: query => query.state.data && shouldPoll(query.state.data) ? 10_000 : false
     })
     const needsLogin = [session.error, detail.error].some(error => error instanceof ApiError && error.code === 401)
     return <div className="orders-page">
@@ -145,7 +151,7 @@ export function Orders() {
         queryFn: ({ pageParam }) => request<{ items: Order[]; nextCursor: string | null }>('/orders' + (pageParam ? '?' + new URLSearchParams({ cursor: pageParam }) : '')),
         getNextPageParam: page => page.nextCursor ?? undefined,
         refetchOnMount: 'always',
-        refetchInterval: 10_000
+        refetchInterval: query => query.state.data?.pages.some(page => page.items.some(shouldPoll)) ? 10_000 : false
     })
     const items = orders.data?.pages.flatMap(page => page.items)
     usePaymentExpiry(items ?? [])
@@ -163,7 +169,7 @@ export function Orders() {
                     <table role="table" aria-label={title}>
                         <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
                         <tbody>{items?.map(order => <tr key={order.id} role="row">
-                            <td role="cell"><Link className="order-product" to={orderPath(order.id)}>{order.name}</Link><small title={order.id}>{order.id}</small></td>
+                            <td role="cell"><Link className="order-product" to={orderPath(order.id)}>{order.name}</Link>{order.race && <small>{order.race}</small>}<small title={order.id}>{order.id}</small></td>
                             <td role="cell" data-label={columns[1]}>{order.quantity}</td>
                             <td role="cell" data-label={columns[2]}><Total order={order} /></td>
                             <td role="cell" data-label={columns[3]}><Status order={order} zh={zh} /></td>

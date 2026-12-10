@@ -91,7 +91,7 @@
     display: grid;
     gap: 16px;
 }
-.service-form label,
+.service-form label:not(.ant-checkbox-wrapper),
 .captcha-form label {
     display: grid;
     gap: 7px;
@@ -174,7 +174,7 @@
     gap: 10px;
     margin-top: 18px;
 }
-.list-skeleton .skeleton-line {
+.skeleton-line {
     display: block;
     height: 12px;
     border-radius: 999px;
@@ -185,18 +185,27 @@
 .list-skeleton .skeleton-heading {
     width: 110px;
     height: 15px;
-    margin-bottom: 18px;
+    margin-bottom: 12px;
+}
+.list-skeleton-fill {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+}
+.skeleton-rows {
+    display: grid;
+    align-content: start;
 }
 .list-skeleton .skeleton-row {
     display: grid;
-    gap: 11px;
-    margin-top: 10px;
-    padding: 17px;
-    border-radius: var(--radius-panel);
-    background: #f2f5fa99;
+    grid-template-columns: 2fr 1fr 1fr;
+    align-items: center;
+    gap: 16px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--color-line);
 }
 .list-skeleton .skeleton-row .skeleton-line:nth-child(1) {
-    width: 32%;
+    width: 75%;
 }
 .list-skeleton .skeleton-row .skeleton-line:nth-child(2) {
     width: 65%;
@@ -205,7 +214,7 @@
     width: 45%;
 }
 @media (prefers-reduced-motion: reduce) {
-    .list-skeleton .skeleton-line {
+    .skeleton-line {
         animation: none;
     }
 }
@@ -402,10 +411,6 @@
     background: var(--color-surface);
     box-shadow: var(--shadow-float);
 }
-.checkout-dialog::backdrop {
-    background: #25355280;
-    animation: backdrop-in 0.22s ease-out;
-}
 .checkout-dialog-content {
     padding: 34px;
 }
@@ -413,10 +418,8 @@
     position: fixed;
     inset: 0;
     margin: auto;
-    overflow: auto;
     overflow-wrap: anywhere;
 }
-.announcement-dialog p { white-space: pre-wrap; }
 .dialog-symbol {
     display: grid;
     place-items: center;
@@ -615,7 +618,7 @@
     max-width: 740px;
     margin-inline: auto;
 }
-.auth-field label,
+.auth-field > label:not(.ant-checkbox-wrapper),
 .auth-field-label {
     display: flex;
     align-items: center;
@@ -625,13 +628,13 @@
     font-size: 15px;
     font-weight: 750;
 }
-.auth-field label svg,
+.auth-field > label:not(.ant-checkbox-wrapper) svg,
 .auth-field-label svg {
     width: 18px;
     height: 18px;
     color: #9ba2ae;
 }
-.auth-field input {
+.auth-control {
     width: 100%;
     min-height: 60px;
     padding: 14px 18px;
@@ -646,10 +649,10 @@
         background 0.2s,
         box-shadow 0.2s;
 }
-.auth-field input::placeholder {
+.auth-control::placeholder {
     color: #9296a0;
 }
-.auth-field input:focus {
+.auth-control:focus-within {
     border-color: #8bbfff;
     background: #fff;
     box-shadow: 0 0 0 4px #0a84ff1b;
@@ -901,7 +904,7 @@
     .auth-form {
         gap: 20px;
     }
-    .auth-field input,
+    .auth-control,
     .auth-verify {
         min-height: 54px;
     }
@@ -939,16 +942,16 @@
     font-size: var(--text-body);
     line-height: 1.7;
 }
-.service-form label,
+.service-form label:not(.ant-checkbox-wrapper),
 .captcha-form label,
-.auth-field label,
+.auth-field > label:not(.ant-checkbox-wrapper),
 .auth-field-label {
     font-size: var(--text-label);
 }
 .service-input,
 .service-form input:not([type='checkbox']),
 .captcha-form input:not([type='range']),
-.auth-field input {
+.auth-control {
     min-height: var(--control-height);
     padding: 9px 14px;
     border-radius: var(--radius-control);
@@ -1003,7 +1006,7 @@
     }
     .service-input,
     .service-form input:not([type='checkbox']),
-    .auth-field input,
+    .auth-control,
     .product-search {
         font-size: 16px;
     }

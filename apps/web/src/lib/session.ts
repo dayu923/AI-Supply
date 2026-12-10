@@ -3,12 +3,18 @@ import { useNavigate } from 'react-router-dom'
 import { forgetInvitation } from './invitation'
 import { request } from './api'
 
-export type SessionUser = { id: string; email: string; role: 'CUSTOMER' | 'AGENT' | 'SUPER_ADMIN' }
+export type SessionUser = { id: string; email: string; role: 'CUSTOMER' | 'AGENT' | 'SUPER_ADMIN'; adminPath?: string | null }
 
 export const sessionKey = ['shop-session']
+export const sessionQuery = {
+    queryKey: sessionKey,
+    queryFn: () => request<SessionUser>('/auth/me'),
+    retry: false,
+    staleTime: 0
+} as const
 
 export function useSession() {
-    return useQuery({ queryKey: sessionKey, queryFn: () => request<SessionUser>('/auth/me'), retry: false, staleTime: 0 })
+    return useQuery(sessionQuery)
 }
 
 export function useSignOut() {

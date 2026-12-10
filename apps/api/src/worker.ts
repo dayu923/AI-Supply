@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common'
 import type { PaymentProvider, Prisma } from '../generated/prisma'
 import { amount, db, encryptDelivery, procurementBudget } from './store'
-import { upstream } from './upstream'
+import { liveProductDetail, productRaces, upstream } from './upstream'
 import { alipay, alipayPaidStatuses, alipayRefundTotal, queryAlipay } from './alipay'
 import { matchesAlipayTrade, recordAlipay } from './payments'
 
@@ -32,9 +32,13 @@ export async function runWorker(payment: { provider: PaymentProvider; merchantAp
                     await db.order.updateMany({ where: claim, data: { status: 'REVIEW', reviewReason: 'PRODUCT_CHANGED' } })
                     continue
                 }
-                const fields = { num: quote.quantity, card_id: 0 }
+                const fields = { num: quote.quantity, card_id: 0, race: quote.race ?? '' }
                 let increased: boolean
                 try {
+                    if (quote.race && !productRaces(await liveProductDetail(quote.code)).includes(quote.race)) {
+                        await db.order.updateMany({ where: claim, data: { status: 'REVIEW', reviewReason: 'PRODUCT_CHANGED' } })
+                        continue
+                    }
                     const valuation = await upstream<{ price: unknown }>('valuation', { ...fields, code: quote.code })
                     const cost = amount(valuation?.price, 6)
                     increased = cost.gt(quote.cost) || cost.gt(budget)

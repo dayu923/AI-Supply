@@ -1,0 +1,135 @@
+dialog.glass-dialog-panel,
+.ant-modal-container.glass-dialog-panel {
+    border: 1px solid #ffffffc4;
+    background: #f7f9fcef;
+    box-shadow: 0 26px 74px -18px #111b336b;
+}
+
+dialog.glass-dialog-panel::backdrop,
+.ant-modal-mask.glass-dialog-mask {
+    background: #18243e75;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    dialog.glass-dialog-panel::backdrop { animation: backdrop-in 0.22s ease-out; }
+}
+
+@supports (backdrop-filter: blur(24px)) {
+    dialog.glass-dialog-panel,
+    .ant-modal-container.glass-dialog-panel {
+        background: #f6f9fbd7;
+        backdrop-filter: blur(24px) saturate(145%);
+    }
+    dialog.glass-dialog-panel::backdrop,
+    .ant-modal-mask.glass-dialog-mask {
+        backdrop-filter: blur(4px);
+    }
+}
+
+.glass-dialog-panel .glass-dialog-header { background: transparent; }
+
+.dialog-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.glass-dialog-panel .dialog-heading h2 {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+button.glass-dialog-close {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    color: #536078;
+    cursor: pointer;
+}
+.dialog-heading .glass-dialog-close {
+    align-self: flex-start;
+    margin-inline-start: auto;
+    background: transparent;
+}
+button.glass-dialog-close:hover:not(:disabled) { color: #1e3862; background: #eaf1fc; }
+button.glass-dialog-close:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+button.glass-dialog-close:disabled { opacity: .55; cursor: default; }
+
+dialog.announcement-dialog {
+    width: min(580px, calc(100vw - 28px));
+    max-height: min(90dvh, 720px);
+    overflow: hidden;
+}
+.announcement-dialog > .checkout-dialog-content {
+    display: flex;
+    flex-direction: column;
+    max-height: min(calc(90dvh - 2px), 718px);
+    padding: clamp(18px, 4vw, 34px);
+}
+.announcement-heading { margin-bottom: 16px; }
+.announcement-dialog .announcement-heading h2 { font-size: clamp(19px, 4vw, 25px); line-height: 1.25; }
+.announcement-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border: 1px solid #91baf079;
+    border-radius: 13px;
+    color: #165eaf;
+    background: #d9e9fe;
+}
+.announcement-body {
+    min-height: 0;
+    overflow: auto;
+    color: #29374a;
+}
+.announcement-plain { white-space: pre-wrap; }
+
+.announcement-rich { color: #29374a; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.announcement-rich > :first-child { margin-top: 0; }
+.announcement-rich > :last-child { margin-bottom: 0; }
+.announcement-rich p { margin-block: 0 9px; color: inherit; font-size: inherit; line-height: inherit; }
+.announcement-rich :is(h3, h4) { margin-block: 14px 4px; color: var(--color-ink); font-weight: 700; }
+.announcement-rich h3 { font-size: 17px; }
+.announcement-rich h4 { font-size: 15px; }
+.announcement-rich :is(ol, ul) { margin-block: 8px; padding-inline-start: 24px; }
+.announcement-rich ul { list-style: disc; }
+.announcement-rich ol { list-style: decimal; }
+.announcement-rich li > p { margin: 0; }
+.announcement-rich blockquote { margin-block: 10px; padding-inline-start: 10px; border-inline-start: 3px solid #88acf0; }
+.announcement-rich hr { margin-block: 14px; border: 0; border-top: 1px solid #8494ac54; }
+.announcement-rich a { color: #145ba7; text-decoration: underline; text-underline-offset: 2px; }
+
+.announcement-editor-field { display: grid; gap: 7px; font-weight: 650; }
+.announcement-editor {
+    min-width: 0;
+    border: 1px solid #b3bfd2;
+    border-radius: 10px;
+    background: #ffffffb5;
+    font-weight: 400;
+}
+.announcement-editor:focus-within { border-color: #3984e5; }
+.announcement-editor-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 6px;
+    border-bottom: 1px solid #b3bfd260;
+}
+.announcement-editor-input {
+    min-height: 170px;
+    max-height: min(44dvh, 420px);
+    overflow: auto;
+    padding: 12px;
+    outline: none;
+}
+.announcement-editor-link { display: grid; width: min(250px, 68vw); gap: 8px; }
+.announcement-editor-link > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.announcement-editor-link small { color: var(--color-danger); }

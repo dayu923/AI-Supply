@@ -8,6 +8,14 @@ body {
         radial-gradient(circle at 78% 92%, #e5f8f4 0, transparent 26%), #f7f8fb;
     background-attachment: fixed;
 }
+
+table > :is(thead, tbody, tfoot) > tr > :is(th, td):first-child:not([colspan]:not([colspan='1']), .ant-table-selection-column) {
+    text-align: left;
+}
+table > :is(thead, tbody, tfoot) > tr > :is(th, td):not(:first-child):nth-last-child(1 of :not(.ant-table-cell-scrollbar)) {
+    text-align: right;
+}
+
 .site-shell,
 .admin-shell {
     --surface-raised: #ffffffa8;
@@ -26,6 +34,22 @@ body {
 .site-shell footer {
     width: min(var(--content-width), calc(100% - 2 * var(--gutter)));
     margin-inline: auto;
+}
+
+.site-shell:has(> main .page-loading),
+.site-shell > main:has(.page-loading),
+.site-shell > main > .page-motion:has(> .page-loading) {
+    display: flex;
+    flex-direction: column;
+}
+.site-shell > main:has(.page-loading),
+.site-shell > main > .page-motion:has(> .page-loading) {
+    flex: 1;
+    min-height: 0;
+    padding-block: 0;
+}
+.site-shell:has(> main .page-loading) > footer {
+    display: none;
 }
 
 .site-header {
@@ -404,34 +428,15 @@ body {
     margin-inline-start: auto;
 }
 .catalog-search svg {
-    position: absolute;
-    inset-inline-start: 12px;
-    top: 50%;
     width: 16px;
     height: 16px;
     color: var(--color-muted);
-    transform: translateY(-50%);
-    pointer-events: none;
 }
-.product-search {
-    width: 100%;
+.catalog-search .product-search {
     min-height: var(--control-height);
-    padding: 8px 12px;
-    padding-inline-start: 36px;
-    border: 1px solid var(--color-control-line);
+    padding-inline: 12px;
     border-radius: 999px;
-    background: var(--color-surface);
-    color: var(--color-ink);
     font-size: 16px;
-    transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
-}
-.product-search::placeholder {
-    color: var(--color-muted);
-}
-.product-search:focus {
-    border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px var(--color-primary-soft);
-    outline-offset: 2px;
 }
 .category-scroll {
     min-width: 0;
@@ -501,7 +506,7 @@ body {
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: 8px;
+    padding: 0;
     overflow: hidden;
     transition: box-shadow var(--motion-fast);
 }
@@ -518,8 +523,6 @@ body {
     display: block;
     width: 100%;
     aspect-ratio: 1.68;
-    max-height: 164px;
-    border-radius: var(--radius-control);
     background: var(--color-primary-soft);
     overflow: hidden;
 }
@@ -576,7 +579,7 @@ body {
     display: flex;
     flex: 1;
     flex-direction: column;
-    padding: 10px 4px 4px;
+    padding: 12px;
 }
 .product-tags {
     display: flex;
@@ -646,25 +649,36 @@ body {
 .product-action:active {
     transform: scale(0.97);
 }
-.product-skeleton {
-    padding-bottom: var(--control-height);
+.product-skeleton .product-body {
+    gap: 8px;
 }
-.product-skeleton span {
-    display: block;
-    height: 13px;
-    width: 75%;
-    margin: 10px 4px 0;
-    border-radius: 4px;
+.product-skeleton .product-skeleton-title {
+    width: 80%;
+    height: 18px;
+}
+.product-skeleton .product-skeleton-tag {
+    width: 45%;
+    max-width: 76px;
+    height: 22px;
+}
+.product-skeleton .product-bottom {
+    align-items: center;
+}
+.product-skeleton .product-skeleton-price {
+    width: 28%;
+    max-width: 70px;
+    height: 20px;
+}
+.product-skeleton .product-skeleton-action {
+    width: 30%;
+    max-width: 74px;
+    height: var(--control-height);
 }
 .product-skeleton > .product-cover,
-.product-skeleton span,
 .category-skeleton span {
     background: linear-gradient(100deg, var(--color-surface-muted) 25%, var(--color-surface) 45%, var(--color-surface-muted) 65%);
     background-size: 200% 100%;
     animation: skeleton-shimmer 1.4s ease-in-out infinite;
-}
-.product-skeleton span:last-child {
-    width: 45%;
 }
 @keyframes skeleton-shimmer {
     to {
@@ -673,7 +687,6 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
     .product-skeleton > .product-cover,
-    .product-skeleton span,
     .category-skeleton span {
         animation: none;
     }
@@ -885,3 +898,20 @@ body {
         color: CanvasText;
     }
 }
+
+.admin-start { width: min(100% - 32px, 880px); margin: 36px auto; }
+
+.auth-field .auth-trust { margin-top: 10px; }
+.auth-spinner {
+    width: 1em;
+    height: 1em;
+    display: inline-block;
+    margin-inline-end: 8px;
+    vertical-align: -0.12em;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    animation: auth-spin 800ms linear infinite;
+}
+@keyframes auth-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .auth-spinner { animation: none; } }

@@ -1,22 +1,9 @@
-import { Fragment, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Fragment, useState, useTransition } from 'react'
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { ApiError, request } from '../lib/api'
 import { Card } from '@dayu/ui'
-import { Button, Input, InputNumber, Modal, Select, Switch, Tag } from 'antd'
+import { Button, Checkbox, DatePicker, Input, Modal, Select, Table, Tag } from 'antd'
 
-type Product = {
-    id: number
-    name: string
-    upstreamCode: string
-    price: string
-    upstreamCost: string | null
-    published: boolean
-    revision: number
-    categoryId: number
-    categoryName: string
-    stock: number | null
-}
-type LiveCost = { cost: string; minimumPrice: string; stock: number | null }
 type Order = {
     id: string
     status: string
@@ -28,146 +15,10 @@ type Order = {
     reviewReason: string | null
     alipayRefundRequestId?: string | null
     createdAt: string
-    quote: { name: string; cost: string; total: string; currency: string; quantity: number; agentId: string | null; agentPricing: boolean }
+    quote: { name: string; race?: string | null; cost: string; total: string; currency: string; quantity: number; agentId: string | null; agentPricing: boolean }
     refunds: { reference: string; amount: string; quantity: number }[]
     payment: { id: string; provider: string; reference: string | null; paidAt: string | null; reportedAmount: string | null; reportedRefundAmount: string | null; closedAt: string | null } | null
 }
-type Audit = { id: string; operator: string; action: string; details: { id?: number; price?: string; published?: boolean; count?: number }; createdAt: string }
-
-function productCost(product: Product) {
-    return {
-        queryKey: ['product-cost', product.id, product.upstreamCode],
-        queryFn: () => request<LiveCost>('/admin/products/' + product.id + '/cost')
-    }
-}
-
-function ProductRow({ product, chinese, edit }: { product: Product; chinese: boolean; edit: () => void }) {
-    const live = useQuery({ ...productCost(product), enabled: false })
-    const tr = (zh: string, en: string) => (chinese ? zh : en)
-    return (
-        <tr>
-            <th scope="row">
-                <strong>{product.name}</strong>
-                <small>
-                    {product.categoryName} · {product.upstreamCode}
-                </small>
-            </th>
-            <td className="admin-amount money">{live.data?.cost ?? product.upstreamCost ?? '—'}</td>
-            <td className="admin-amount money">{product.price}</td>
-            <td className="admin-amount">{(live.data ? live.data.stock : product.stock) ?? '—'}</td>
-            <td>
-                <Tag color={product.published ? 'success' : undefined}>{product.published ? tr('已上架', 'Published') : tr('已下架', 'Unpublished')}</Tag>
-            </td>
-            <td>
-                <div className="admin-row-actions">
-                    <Button size="small" loading={live.isFetching} onClick={() => void live.refetch()}>
-                        {tr('刷新', 'Refresh')}
-                    </Button>
-                    <Button size="small" type="primary" onClick={edit}>
-                        {tr('编辑', 'Edit')}
-                    </Button>
-                </div>
-                {live.isError && <small role="alert">{tr('刷新失败', 'Refresh failed')}</small>}
-            </td>
-        </tr>
-    )
-}
-
-function ProductEditor({ product, chinese, close }: { product: Product; chinese: boolean; close: () => void }) {
-    const client = useQueryClient()
-    const [price, setPrice] = useState<string | null>(product.price)
-    const [published, setPublished] = useState(product.published)
-    const live = useQuery({ ...productCost(product), staleTime: 0, refetchOnMount: 'always', retry: false })
-    const tr = (zh: string, en: string) => (chinese ? zh : en)
-    const priceValid = price !== null && /^\d{1,12}(\.\d{1,2})?$/.test(price) && Number(price) > 0
-    const belowCost = live.data != null && price !== null && Number(price) < Number(live.data.minimumPrice)
-    const save = useMutation({
-        mutationFn: (body: { published: boolean; price?: string; revision?: number }) => request('/admin/products/' + product.id, body),
-        onSuccess: async () => {
-            await Promise.all([client.invalidateQueries({ queryKey: ['products'] }), client.invalidateQueries({ queryKey: ['audit'] })])
-            close()
-        },
-        onError: (error) => {
-            if (error.message === 'Retail price is below the current upstream cost') void live.refetch()
-        }
-    })
-    const canSave = !save.isPending && (!published || (priceValid && !belowCost && live.isSuccess && !live.isFetching))
-    return (
-        <Modal
-            open
-            centered
-            title={tr('编辑商品', 'Edit product')}
-            okText={published ? tr('保存', 'Save') : tr('确认下架', 'Confirm unpublish')}
-            cancelText={tr('取消', 'Cancel')}
-            onOk={() => {
-                if (canSave) save.mutate(published && price !== null ? { published, price, revision: product.revision } : { published: false })
-            }}
-            onCancel={() => {
-                if (!save.isPending) close()
-            }}
-            okButtonProps={{ disabled: !canSave }}
-            cancelButtonProps={{ disabled: save.isPending }}
-            confirmLoading={save.isPending}
-            styles={{ container: { padding: 16 } }}
-        >
-            <div className="admin-product-editor">
-                <strong>{product.name}</strong>
-                <div className="admin-row-actions">
-                    <span>
-                        {live.isFetching
-                            ? tr('正在查询实时成本和库存…', 'Checking cost and stock…')
-                            : live.data
-                              ? <>{tr('实时成本', 'Live cost')} <span className="money">{live.data.cost}</span> · {tr('库存', 'Stock')} {live.data.stock ?? '—'}</>
-                              : tr('实时成本暂不可用', 'Live cost unavailable')}
-                    </span>
-                    <Button size="small" loading={live.isFetching} onClick={() => void live.refetch()}>
-                        {tr('刷新', 'Refresh')}
-                    </Button>
-                </div>
-                <label htmlFor="admin-product-price">{tr('零售价', 'Retail price')}</label>
-                <InputNumber
-                    id="admin-product-price"
-                    className="money-input"
-                    stringMode
-                    controls={false}
-                    value={price}
-                    onChange={setPrice}
-                    disabled={!published}
-                    status={belowCost ? 'error' : undefined}
-                    style={{ width: '100%' }}
-                />
-                {published && belowCost && (
-                    <span role="alert" className="admin-editor-error">
-                        {tr('零售价低于最新采购成本，最低零售价为', 'Retail price is below cost. Minimum price:')} <span className="money">{live.data?.minimumPrice}</span>
-                    </span>
-                )}
-                <div className="admin-row-actions">
-                    <label htmlFor="admin-product-published">{tr('上架状态', 'Publication')}</label>
-                    <Switch
-                        id="admin-product-published"
-                        checked={published}
-                        onChange={setPublished}
-                        checkedChildren={tr('上架', 'On')}
-                        unCheckedChildren={tr('下架', 'Off')}
-                    />
-                </div>
-                {published && live.isError && (
-                    <span role="alert" className="admin-editor-error">
-                        {tr('获取成本失败，请刷新后再保存。', 'Refresh the cost before saving.')}
-                    </span>
-                )}
-                {save.error && (
-                    <span role="alert" className="admin-editor-error">
-                        {save.error.message === 'Retail price is below the current upstream cost'
-                            ? tr('上游成本已变化，请按最新成本调整零售价。', 'The cost changed. Adjust the price using the latest quote.')
-                            : save.error.message}
-                    </span>
-                )}
-            </div>
-        </Modal>
-    )
-}
-
 function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean; close: () => void }) {
     const tr = (zh: string, en: string) => chinese ? zh : en
     const client = useQueryClient()
@@ -204,7 +55,8 @@ function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean
         onSettled: () => client.invalidateQueries({ queryKey: ['orders'] }),
         onSuccess: result => { if (!result) close() }
     })
-    return <Modal open title={tr('处理订单异常', 'Resolve order exception')} footer={null} onCancel={() => { if (!save.isPending) close() }}>
+    return <Modal open title={tr('处理订单异常', 'Resolve order exception')} footer={null}
+        closable={{ disabled: save.isPending }} keyboard={!save.isPending} onCancel={() => { if (!save.isPending) close() }}>
         <p>{order.id}</p>
         <form className="service-form" onSubmit={event => {
             event.preventDefault()
@@ -216,27 +68,24 @@ function OrderReview({ order, chinese, close }: { order: Order; chinese: boolean
             }
         }}>
             <label>{tr('处理方式', 'Resolution')}
-                <select required value={action} onChange={event => { setAction(event.target.value); save.reset() }}>
-                    <option value="">{tr('请选择', 'Select an action')}</option>
-                    {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
+                <Select aria-label={tr('处理方式', 'Resolution')} placeholder={tr('请选择', 'Select an action')}
+                    value={action || undefined} options={options} disabled={save.isPending}
+                    onChange={value => { setAction(value); save.reset() }} />
             </label>
             {action === 'CONFIRM_COST' && <label>{tr('已核对的实际扣款金额', 'Reconciled debit amount')}
-                <input name="amount" required inputMode="decimal" defaultValue={order.procurementAmount ?? ''} />
+                <Input name="amount" required inputMode="decimal" defaultValue={order.procurementAmount ?? ''} />
             </label>}
             {action === 'CONFIRM_DELIVERY' && <label>{tr('交付给客户的内容', 'Content delivered to the customer')}
-                <textarea name="delivery" required maxLength={10000} />
+                <Input.TextArea name="delivery" required maxLength={10000} />
             </label>}
-            {action === 'RESUME_AFTER_REFUND' && <label>
-                <input type="checkbox" name="refundChecked" required />
+            {action === 'RESUME_AFTER_REFUND' && <Checkbox key="refundChecked" name="refundChecked" required>
                 {tr('我已在支付宝确认没有在途退款或未登记的成功退款。', 'I verified in Alipay that no refund is pending or missing from the order records.')}
-            </label>}
-            {action === 'REQUEST_ALIPAY_REFUND' && <label>
-                <input type="checkbox" name="refundConfirmed" required />
+            </Checkbox>}
+            {action === 'REQUEST_ALIPAY_REFUND' && <Checkbox key="refundConfirmed" name="refundConfirmed" required>
                 {tr('确认将此订单实付金额原路退回', 'Confirm an original-route refund of the full payment')} · {order.quote.currency} {Number(refundAmount).toFixed(2)}
-            </label>}
+            </Checkbox>}
             <label>{tr('核对依据或处理原因', 'Reconciliation evidence or reason')}
-                <textarea name="note" required maxLength={action === 'REQUEST_ALIPAY_REFUND' ? 256 : 500} />
+                <Input.TextArea name="note" required maxLength={action === 'REQUEST_ALIPAY_REFUND' ? 256 : 500} />
             </label>
             {(save.data?.requestId || order.alipayRefundRequestId) && <p role="status">
                 {save.data && <>{tr('支付宝已受理。确认退款后，请到收益结算登记。', 'Alipay accepted the request. Record it in Settlements once confirmed.')}<br /></>}
@@ -283,7 +132,7 @@ function OrderReferences({ order, chinese, close }: { order: Order; chinese: boo
             <section>
                 <h3>{tr('订单与付款', 'Order and payment')}</h3>
                 <dl className="admin-references">
-                    <dt>{tr('商品', 'Product')}</dt><dd>{order.quote.name} × {order.quote.quantity}</dd>
+                    <dt>{tr('商品', 'Product')}</dt><dd>{order.quote.name}{order.quote.race && ' · ' + order.quote.race} × {order.quote.quantity}</dd>
                     <dt>{tr('商城订单号', 'Store order ID')}</dt><dd>{order.id}</dd>
                     <dt>{tr('订单金额', 'Order total')}</dt><dd>{money(order.quote.total)}</dd>
                     <dt>{tr('渠道', 'Payment channel')}</dt><dd>{payment ? {
@@ -327,16 +176,16 @@ function OrderReferences({ order, chinese, close }: { order: Order; chinese: boo
     </Modal>
 }
 
-export function Operations({ page, chinese }: { page: 'products' | 'orders' | 'settings'; chinese: boolean }) {
-    const [filters, setFilters] = useState({ reference: '', status: '' })
-    const [showAudit, setShowAudit] = useState(false)
-    const [category, setCategory] = useState<number>()
-    const [editing, setEditing] = useState<Product>()
+export default function Orders({ chinese }: { chinese: boolean }) {
+    const [changingFilters, startTransition] = useTransition()
+    const [filters, setFilters] = useState({ reference: '', status: '', from: '', until: '' })
+    const [cursors, setCursors] = useState<string[]>([''])
     const [referenceId, setReferenceId] = useState<string>()
     const [reviewing, setReviewing] = useState<Order>()
     const [orderStatus, setOrderStatus] = useState('')
-    const client = useQueryClient()
-    const tr = (zh: string, en: string) => (chinese ? zh : en)
+    const [from, setFrom] = useState('')
+    const [until, setUntil] = useState('')
+    const tr = (zh: string, en: string) => chinese ? zh : en
     const states: Record<string, string> = {
         AWAITING_PAYMENT: tr('待付款', 'Awaiting payment'),
         PAID: tr('已付款', 'Paid'),
@@ -360,59 +209,25 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
         REFUND_AFTER_DISPATCH: tr('已整单退款，采购结果待核对', 'Fully refunded, purchase to reconcile'),
         LEGACY_REVIEW: tr('历史人工核对订单', 'Legacy order under review')
     }
-    const catalog = useQuery({ queryKey: ['products'], enabled: page === 'products', queryFn: () => request<Product[]>('/admin/products') })
-    const orders = useQuery({
-        queryKey: ['orders', filters],
-        enabled: page === 'orders',
-        queryFn: () => request<Order[]>('/admin/orders?' + new URLSearchParams(filters))
+    const orders = useSuspenseQuery({
+        queryKey: ['orders', filters, cursors.at(-1)],
+        queryFn: () => request<{ rows: Order[]; next: string | null }>('/admin/orders?' +
+            new URLSearchParams({ ...filters, page: '1', after: cursors.at(-1) ?? '' }))
     })
-    const balance = useQuery({
-        queryKey: ['balance'],
-        enabled: page === 'settings',
-        queryFn: () => request<{ shopName: string; balance: string }>('/admin/upstream/balance')
-    })
-    const audit = useQuery({ queryKey: ['audit'], enabled: page === 'products' && showAudit, queryFn: () => request<Audit[]>('/admin/audit') })
-    const action = useMutation({
-        mutationFn: () => request('/admin/catalog/sync', {}),
-        onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: ['products'] }), client.invalidateQueries({ queryKey: ['audit'] })])
-    })
-    const referenceOrder = orders.data?.find(order => order.id === referenceId)
-    const result = { products: catalog, orders, settings: balance }[page]
-    const categories = [...new Map(catalog.data?.map((product) => [product.categoryId, product.categoryName])).entries()]
-    const products = catalog.data?.filter((product) => category === undefined || product.categoryId === category)
-
+    const referenceOrder = orders.data?.rows.find(order => order.id === referenceId)
     return (
         <Card className="operations">
             <div className="operations-toolbar">
-                {page !== 'orders' && <Button onClick={() => void result.refetch()}>{tr('刷新', 'Refresh')}</Button>}
-                {page === 'products' && (
-                    <Button type="primary" disabled={action.isPending} onClick={() => action.mutate()}>
-                        {tr('同步上游商品', 'Sync upstream catalog')}
-                    </Button>
-                )}
-                {page === 'products' && (
-                    <Select
-                        aria-label={tr('商品分类', 'Product category')}
-                        value={category}
-                        onChange={setCategory}
-                        allowClear
-                        placeholder={tr('全部分类', 'All categories')}
-                        options={categories.map(([value, label]) => ({ value, label }))}
-                    />
-                )}
-                {page === 'products' && (
-                    <Button aria-expanded={showAudit} onClick={() => setShowAudit(!showAudit)}>
-                        {tr('操作记录', 'Activity log')}
-                    </Button>
-                )}
-                {page === 'orders' && (
                     <form className="order-filters"
                         onSubmit={(event) => {
                             event.preventDefault()
                             const form = new FormData(event.currentTarget)
-                            const next = { reference: String(form.get('reference')).trim(), status: orderStatus }
-                            if (next.reference === filters.reference && next.status === filters.status) void orders.refetch()
-                            else setFilters(next)
+                            const next = { reference: String(form.get('reference')).trim(), status: orderStatus, from, until }
+                            if (cursors.length === 1 && JSON.stringify(next) === JSON.stringify(filters)) void orders.refetch()
+                            else startTransition(() => {
+                                setCursors([''])
+                                setFilters(next)
+                            })
                         }}
                     >
                         <Input
@@ -430,137 +245,60 @@ export function Operations({ page, chinese }: { page: 'products' | 'orders' | 's
                                 ...Object.entries(states).map(([value, label]) => ({ value, label }))
                             ]}
                         />
+                        <label>{tr('开始日期', 'From')} <DatePicker aria-label={tr('开始日期', 'From')} placeholder="YYYY-MM-DD"
+                            onChange={value => setFrom(value?.startOf('day').toISOString() ?? '')} /></label>
+                        <label>{tr('结束日期', 'To')} <DatePicker aria-label={tr('结束日期', 'To')} placeholder="YYYY-MM-DD"
+                            onChange={value => setUntil(value?.startOf('day').add(1, 'day').toISOString() ?? '')} /></label>
                         <div className="button-pair">
                             <Button type="primary" htmlType="submit">{tr('查询', 'Search')}</Button>
-                            <Button onClick={() => void orders.refetch()}>{tr('刷新', 'Refresh')}</Button>
+                            <Button loading={orders.isFetching || changingFilters} onClick={() => void orders.refetch()}>{tr('刷新', 'Refresh')}</Button>
                         </div>
                     </form>
-                )}
             </div>
-            {(result.isFetching || action.isPending) && <p role="status">{tr('处理中…', 'Working…')}</p>}
-            {(result.error || action.error) && (
-                <p role="alert">
-                    {action.error?.message === 'Retail price is below the current upstream cost' ? (
-                        tr('零售价低于最新采购成本，请重新查询并调整。', 'Retail price is below the latest cost. Refresh the quote and adjust the price.')
-                    ) : (
-                        <>
-                            {tr('请求失败', 'Request failed')} ({(action.error ?? result.error)?.message})
-                        </>
-                    )}
-                </p>
-            )}
-            {action.isSuccess && <p role="status">{tr('已保存', 'Saved')}</p>}
-            {page === 'products' && showAudit && (
-                <section>
-                    {audit.isFetching && <p role="status">{tr('加载记录…', 'Loading activity…')}</p>}
-                    {audit.error && (
-                        <p role="alert">
-                            {tr('操作记录加载失败', 'Could not load activity')} ({audit.error.message})
-                        </p>
-                    )}
-                    {audit.data?.length === 0 && <p>{tr('暂无操作记录。', 'No activity yet.')}</p>}
-                    {audit.data?.map((entry) => (
-                        <p key={entry.id}>
-                            <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString(chinese ? 'zh-CN' : 'en')}</time> · {entry.operator} ·{' '}
-                            {entry.action === 'catalog.sync'
-                                ? tr('同步商品', 'Synced products') + ' ' + entry.details.count
-                                : <>
-                                      {tr('更新商品', 'Updated product')} #{entry.details.id} · <span className="money">{entry.details.price}</span> ·{' '}
-                                      {entry.details.published ? tr('上架', 'Published') : tr('下架', 'Unpublished')}
-                                  </>}
-                        </p>
-                    ))}
-                </section>
-            )}
-            {page === 'products' && Boolean(products?.length) && (
-                <div className="admin-table-scroll" role="region" aria-label={tr('商品表格', 'Product table')} tabIndex={0}>
-                    <table className="admin-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">{tr('商品', 'Product')}</th>
-                                <th scope="col">{tr('采购成本', 'Purchase cost')}</th>
-                                <th scope="col">{tr('零售价', 'Retail price')}</th>
-                                <th scope="col">{tr('库存', 'Stock')}</th>
-                                <th scope="col">{tr('上架状态', 'Publication')}</th>
-                                <th scope="col">{tr('操作', 'Actions')}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {products?.map((product) => (
-                                <ProductRow key={product.id} product={product} chinese={chinese} edit={() => setEditing(product)} />
-                            ))}
-                        </tbody>
-                    </table>
+            {orders.error && <p role="alert">{orders.error.message}</p>}
+            {referenceOrder && <OrderReferences key={referenceOrder.id} order={referenceOrder} chinese={chinese} close={() => setReferenceId(undefined)} />}
+            {reviewing && <OrderReview key={reviewing.id} order={orders.data?.rows.find(order => order.id === reviewing.id) ?? reviewing} chinese={chinese} close={() => setReviewing(undefined)} />}
+            {orders.data && <>
+                <Table<Order> rowKey="id" dataSource={orders.data.rows} pagination={false} loading={orders.isFetching || changingFilters}
+                    locale={{ emptyText: tr('没有匹配的订单。', 'No matching orders.') }}
+                    scroll={{ x: 1120, y: 'max(210px, calc(100dvh - 320px))' }}
+                    columns={[
+                        { title: tr('订单', 'Order'), width: 290, render: (_, order) => <div className="admin-product-name">
+                            <strong>{order.quote.name}</strong>
+                            {order.quote.race && <small>{order.quote.race}</small>}
+                            <small>{order.id}</small>
+                            {order.quote.agentId && <small>{tr('客户归属代理', 'Customer agent')} {order.quote.agentId} · {order.quote.agentPricing ? tr('代理渠道', 'Agent price channel') : tr('主站渠道', 'Main store price channel')}</small>}
+                        </div> },
+                        { title: tr('状态', 'Status'), align: 'center', render: (_, order) => <div className="admin-product-name">
+                            <Tag color={order.status === 'DELIVERED' ? 'success' : order.status === 'REVIEW' ? 'warning' : 'processing'}>{states[order.status] ?? order.status}</Tag>
+                            {order.reviewReason && <small>{reasons[order.reviewReason] ?? order.reviewReason}</small>}
+                            {order.reviewReason === 'PAYMENT_AMOUNT_MISMATCH' && <small>{tr('请核对支付宝商户流水。', 'Reconcile this transaction in the Alipay merchant console.')}</small>}
+                        </div> },
+                        { title: tr('下单时间', 'Ordered at'), render: (_, order) =>
+                            <time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleString(chinese ? 'zh-CN' : 'en')}</time> },
+                        { title: tr('零售金额', 'Retail total'), align: 'right', render: (_, order) =>
+                            <span className="money">{order.quote.currency} {Number(order.quote.total).toFixed(2)}</span> },
+                        { title: tr('采购报价 / 实扣', 'Quoted / actual cost'), align: 'right', render: (_, order) => <div className="admin-product-name">
+                            <span className="money">{order.quote.cost}</span> / <span className="money">{order.procurementAmount ?? '—'}</span>
+                            {order.procurementNeedsReview && <small>{order.procurementAmount ? tr('采购实扣超额', 'Supplier debit over budget') : tr('采购实扣待核对', 'Supplier debit unconfirmed')}</small>}
+                        </div> },
+                        { title: tr('操作', 'Actions'), width: 220, render: (_, order) => <div className="admin-row-actions admin-end-actions">
+                            <Button size="small" onClick={() => setReferenceId(order.id)}>{tr('查看流水', 'View references')}</Button>
+                            {(order.payment?.paidAt || order.payment?.reportedAmount) && (order.status === 'REVIEW' ||
+                                (order.payment.provider !== 'SANDBOX' && ['PAID', 'RECONCILING', 'DELIVERED'].includes(order.status)) ||
+                                (order.procurementNeedsReview && ['DELIVERED', 'REFUNDED'].includes(order.status))) &&
+                                <Button size="small" type="primary" onClick={() => setReviewing(order)}>{tr('处理订单', 'Manage order')}</Button>}
+                        </div> }
+                    ]} />
+                <div className="operations-toolbar">
+                    <Button disabled={cursors.length < 2 || orders.isFetching || changingFilters} onClick={() => startTransition(() => setCursors(old => old.slice(0, -1)))}>{tr('上一页', 'Previous')}</Button>
+                    <span aria-live="polite">{tr('第', 'Page')} {cursors.length} {chinese && '页'}</span>
+                    <Button disabled={!orders.data.next || orders.isFetching || changingFilters} onClick={() => {
+                        const next = orders.data?.next
+                        if (next) startTransition(() => setCursors(old => [...old, next]))
+                    }}>{tr('下一页', 'Next')}</Button>
                 </div>
-            )}
-            {page === 'products' && editing && (
-                <ProductEditor key={editing.id} product={editing} chinese={chinese} close={() => setEditing(undefined)} />
-            )}
-            {page === 'products' && category !== undefined && products?.length === 0 && <p>{tr('该分类暂无商品。', 'No products in this category.')}</p>}
-            {page === 'products' && category === undefined && catalog.data?.length === 0 && (
-                <p>{tr('没有商品，请先同步上游。', 'Sync the upstream catalog to import products.')}</p>
-            )}
-            {page === 'orders' && orders.data?.length === 0 && <p>{tr('没有匹配的订单。', 'No matching orders.')}</p>}
-            {page === 'orders' && referenceOrder && <OrderReferences key={referenceOrder.id} order={referenceOrder} chinese={chinese} close={() => setReferenceId(undefined)} />}
-            {page === 'orders' && reviewing && <OrderReview key={reviewing.id} order={orders.data?.find(order => order.id === reviewing.id) ?? reviewing} chinese={chinese} close={() => setReviewing(undefined)} />}
-            {page === 'orders' && Boolean(orders.data?.length) && (
-                <div className="admin-table-scroll" role="region" aria-label={tr('订单表格', 'Order table')} tabIndex={0}>
-                    <table className="admin-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">{tr('订单', 'Order')}</th>
-                                <th scope="col">{tr('状态', 'Status')}</th>
-                                <th scope="col">{tr('下单时间', 'Ordered at')}</th>
-                                <th scope="col">{tr('零售金额', 'Retail total')}</th>
-                                <th scope="col">{tr('采购报价 / 实扣', 'Quoted / actual cost')}</th>
-                                <th scope="col">{tr('操作', 'Actions')}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {orders.data?.map((order) => (
-                                <tr key={order.id}>
-                                    <th scope="row">
-                                        <strong>{order.quote.name}</strong>
-                                        <small>{order.id}</small>
-                                        {order.quote.agentId && <small>{tr('客户归属代理', 'Customer agent')} {order.quote.agentId} · {order.quote.agentPricing ? tr('代理渠道', 'Agent price channel') : tr('主站渠道', 'Main store price channel')}</small>}
-                                    </th>
-                                    <td>
-                                        <Tag color={order.status === 'DELIVERED' ? 'success' : order.status === 'REVIEW' ? 'warning' : 'processing'}>
-                                            {states[order.status] ?? order.status}
-                                        </Tag>
-                                        {order.reviewReason && <small>{reasons[order.reviewReason] ?? order.reviewReason}</small>}
-                                        {order.reviewReason === 'PAYMENT_AMOUNT_MISMATCH' && <small>{tr('请核对支付宝商户流水。', 'Reconcile this transaction in the Alipay merchant console.')}</small>}
-                                    </td>
-                                    <td>
-                                        <time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleString(chinese ? 'zh-CN' : 'en')}</time>
-                                    </td>
-                                    <td className="admin-amount money">
-                                        {order.quote.currency} {Number(order.quote.total).toFixed(2)}
-                                    </td>
-                                    <td className="admin-amount">
-                                        <span className="money">{order.quote.cost}</span> / <span className="money">{order.procurementAmount ?? '—'}</span>
-                                        {order.procurementNeedsReview && <small>{order.procurementAmount ? tr('采购实扣超额', 'Supplier debit over budget') : tr('采购实扣待核对', 'Supplier debit unconfirmed')}</small>}
-                                    </td>
-                                    <td>
-                                        <div className="admin-row-actions">
-                                            <Button size="small" onClick={() => setReferenceId(order.id)}>{tr('查看流水', 'View references')}</Button>
-                                        {(order.payment?.paidAt || order.payment?.reportedAmount) && (order.status === 'REVIEW' ||
-                                            (order.payment.provider !== 'SANDBOX' && ['PAID', 'RECONCILING', 'DELIVERED'].includes(order.status)) ||
-                                            (order.procurementNeedsReview && ['DELIVERED', 'REFUNDED'].includes(order.status))) &&
-                                            <Button size="small" onClick={() => setReviewing(order)}>{tr('处理订单', 'Manage order')}</Button>}
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            )}
-            {page === 'settings' && balance.data && (
-                <p>
-                    {balance.data.shopName} · {tr('上游余额', 'Upstream balance')} <strong className="money">{balance.data.balance}</strong>
-                </p>
-            )}
+            </>}
         </Card>
     )
 }

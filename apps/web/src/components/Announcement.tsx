@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Megaphone } from 'lucide-react'
 import { useI18n } from '../i18n'
 import { request, type AnnouncementResponse } from '../lib/api'
+import { DialogClose } from './DialogClose'
 
 const storageKey = 'dayu.announcement.dismissed'
 
@@ -29,14 +31,19 @@ export function Announcement() {
         dialog.current?.close()
     }
 
-    return <dialog ref={dialog} className="checkout-dialog announcement-dialog" aria-labelledby="announcement-title" onCancel={event => {
+    return <dialog ref={dialog} className="checkout-dialog announcement-dialog glass-dialog-panel" aria-labelledby="announcement-title" onCancel={event => {
         event.preventDefault()
         dismiss(announcement.version)
     }}>
         <div className="checkout-dialog-content">
-            <h2 id="announcement-title">{announcement.title}</h2>
-            <p>{announcement.content}</p>
-            <button className="button-primary" type="button" onClick={() => dismiss(announcement.version)}>{t.closeAnnouncement}</button>
+            <header className="dialog-heading announcement-heading">
+                <span className="announcement-icon" aria-hidden="true"><Megaphone size={22} /></span>
+                <h2 id="announcement-title">{announcement.title}</h2>
+                <DialogClose label={t.closeAnnouncement} onClose={() => dismiss(announcement.version)} />
+            </header>
+            {announcement.contentMarkup
+                ? <div className="announcement-body announcement-rich" dangerouslySetInnerHTML={{ __html: announcement.contentMarkup }} />
+                : <div className="announcement-body announcement-plain">{announcement.content}</div>}
         </div>
     </dialog>
 }

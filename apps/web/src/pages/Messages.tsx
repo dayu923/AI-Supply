@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Checkbox } from 'antd'
 import { Heading, useServiceText } from '../components/ServicePieces'
 import { ApiError, request } from '../lib/api'
 import { signInLink } from '../lib/checkout'
@@ -49,7 +50,7 @@ export function Messages() {
         {session.isSuccess && session.data.role !== 'AGENT' && <p>{tr('价格通知面向已启用的代理。', 'Price notices are available to active agents.')}</p>}
         {session.isSuccess && session.data.role === 'AGENT' && <section className="surface-card service-card">
             <Link to="/admin/products">{tr('我的商品定价', 'My product prices')}</Link>
-            <label><input type="checkbox" checked={unread} onChange={(event) => { setUnread(event.target.checked); setCursors([]) }} /> {tr('仅显示未读', 'Unread only')}</label>
+            <Checkbox checked={unread} onChange={event => { setUnread(event.target.checked); setCursors([]) }}>{tr('仅显示未读', 'Unread only')}</Checkbox>
             {notices.isPending && <p role="status">{tr('正在加载通知…', 'Loading notices…')}</p>}
             {notices.isError && <button className="secondary-button" onClick={() => void notices.refetch()}>{tr('通知读取失败，重试', 'Retry loading notices')}</button>}
             {read.isError && <p role="alert">{tr('标记失败，请重试。', 'Could not mark as read. Try again.')}</p>}

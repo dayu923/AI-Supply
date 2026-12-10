@@ -1,0 +1,1 @@
+ALTER TABLE "Product" ADD COLUMN "upstreamOffShelf" BOOLEAN NOT NULL DEFAULT false;

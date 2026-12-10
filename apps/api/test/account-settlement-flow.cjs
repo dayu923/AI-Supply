@@ -273,6 +273,17 @@ async function main() {
         assert.equal(next.withdrawals.length,5)
         assert.equal(next.nextCursor,null)
         assert.equal(new Set([...page.withdrawals, ...next.withdrawals].map(row=>row.id)).size,105)
+        const handedOff = page.withdrawals[0].id
+        await db.withdrawal.update({ where: { id: handedOff }, data: { handlerId: b.id } })
+        const handoffPath = 'admin/settlements/withdrawals/' + handedOff + '/handoff'
+        const body = { previousHandler: b.id, note: 'Provider ledger checked; no transfer yet', confirmed: true }
+        await api(handoffPath, b.cookie, body, {}, 403)
+        await api(handoffPath, admin.cookie, { ...body, confirmed: false }, {}, 400)
+        await api(handoffPath, admin.cookie, body)
+        await api(handoffPath, admin.cookie, body, {}, 409)
+        assert.equal((await db.withdrawal.findUniqueOrThrow({ where: { id: handedOff } })).handlerId, admin.id)
+        assert.equal(await db.operationAudit.count({ where: { operator: admin.id, action: 'payout.handoff' } }), 1)
+
         if (process.env.SANDBOX_SOCIAL_FIXTURE === '1') {
             for (const provider of ['wechat','qq']) {
                 const path = 'account/social/'+provider

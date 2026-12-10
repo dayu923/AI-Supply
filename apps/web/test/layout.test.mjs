@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import React from 'react'
 import { renderToString } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query'
 import { createServer } from 'vite'
 
 test('home and service pages share one shell with an active route link', async () => {
@@ -57,6 +57,18 @@ test('home and service pages share one shell with an active route link', async (
         signedIn.setQueryData(['shop-orders', 'user', 'detail', activeOrder.id], activeOrder)
         signedIn.setQueryData(['shop-orders', 'user', 'detail', payableOrder.id], payableOrder)
         const openingProduct = render({ pathname: '/product/1/35', state: { product: { id: 35, category_id: 1, name: '订阅商品', currency: 'CNY', price: '35.75' } } }, '/product/:categoryId/:itemId', Product, signedIn)
+        signedIn.setQueryData(['product', 'user', '', 84], {
+            id: 84, category_id: 1, name: '渠道商品', currency: 'CNY', price: '100.00', checkoutAvailable: true,
+            options: [{ race: 'plus（质保全程）', price: '92.00' }, { race: 'plus（质保首登）', price: '81.00' }]
+        })
+        const wasOnline = onlineManager.isOnline()
+        onlineManager.setOnline(false)
+        let optionProduct
+        try {
+            optionProduct = render('/product/1/84', '/product/:categoryId/:itemId', Product, signedIn)
+        } finally {
+            onlineManager.setOnline(wasOnline)
+        }
         const orders = render('/orders', '/orders', Orders, signedIn)
         const orderDetails = render('/orders/' + activeOrder.id, '/orders/:orderId', OrderDetails, signedIn)
         const alipayDetails = render('/orders/' + payableOrder.id, '/orders/:orderId', OrderDetails, signedIn)
@@ -67,6 +79,18 @@ test('home and service pages share one shell with an active route link', async (
         const renderAdmin = (role) => {
             const client = new QueryClient()
             client.setQueryData(['shop-session'], { id: 'user', email: 'user@example.test', role })
+            const managed = [
+                { id: 'dashboard', path: 'dashboard', permission: 'dashboard:read', label: { zh: '仪表盘', en: 'Dashboard' } },
+                { id: 'products', path: 'products', permission: 'products:manage', label: { zh: '商品管理', en: 'Products' } },
+                { id: 'orders', path: 'orders', permission: 'orders:manage', label: { zh: '订单管理', en: 'Orders' } },
+                { id: 'agents', path: 'agents', permission: 'agents:manage', label: { zh: '代理管理', en: 'Agents' } }
+            ]
+            const routes = role === 'SUPER_ADMIN' ? managed : role === 'AGENT' ? [
+                { id: 'agent-prices', path: 'products', permission: 'agent-prices:manage', label: { zh: '我的商品定价', en: 'My product prices' } }
+            ] : []
+            client.setQueryData(['admin-access', 'user', role], {
+                role, routes, permissions: routes.map(route => route.permission), defaultPath: routes[0]?.path ?? null, redirects: []
+            })
             return renderToString(
                 React.createElement(QueryClientProvider, { client },
                     React.createElement(
@@ -79,13 +103,16 @@ test('home and service pages share one shell with an active route link', async (
         }
         const admin = renderAdmin('SUPER_ADMIN')
         const agent = renderAdmin('AGENT')
+        assert.match(admin, /page-loader-typewriter/)
+        assert.doesNotMatch(admin, /list-skeleton|side-link-arrow|管理菜单/)
         assert.match(admin, /class="admin-shell"/)
         assert.doesNotMatch(admin, /class="page-heading"|工作台|name="key"|class="site-header"/)
         assert.match(admin, /<a[^>]*aria-current="page"[^>]*href="\/admin\/products"/)
         assert.match(admin, /href="\/admin\/agents"/)
-        assert.match(admin, /href="\/admin\/announcement"/)
+        assert.match(admin, /href="\/admin\/dashboard"/)
+        assert.doesNotMatch(admin, /href="\/admin\/(?:settings|settlements|announcement)"/)
         assert.match(agent, /我的商品定价/)
-        assert.doesNotMatch(agent, /href="\/admin\/(?:agents|orders|settings|announcement)"/)
+        assert.doesNotMatch(agent, /href="\/admin\/(?:dashboard|agents|orders|settings|settlements|announcement)"/)
         assert.match(renderAdmin('CUSTOMER'), /当前账户没有后台管理权限/)
         await i18n.changeLanguage('en')
         const englishAdmin = renderAdmin('SUPER_ADMIN')
@@ -102,12 +129,18 @@ test('home and service pages share one shell with an active route link', async (
         }
         assert.match(home, /商品目录/)
         assert.match(home, /今日推荐/)
+        assert.equal(home.match(/product-card product-skeleton/g)?.length, 4)
+        assert.doesNotMatch(home, /page-loader-typewriter/)
         assert.doesNotMatch(home, /type="search"/)
         assert.match(catalog, /<h1 class="sr-only" id="catalog-title">商品目录<\/h1>/)
         assert.match(catalog, /<a[^>]*aria-current="page"[^>]*href="\/catalog"/)
         assert.match(catalog, /type="search"/)
         assert.match(openingProduct, /<h1>订阅商品<\/h1>/)
         assert.match(openingProduct, /class="product-loading list-skeleton"/)
+        assert.match(optionProduct, /<legend>购买渠道<\/legend>/)
+        assert.equal(optionProduct.match(/type="radio"/g)?.length, 2)
+        assert.match(optionProduct, /plus（质保全程）<\/strong><small>CNY 92\.00/)
+        assert.match(optionProduct, /plus（质保首登）<\/strong><small>CNY 81\.00/)
         assert.doesNotMatch(openingProduct, />商品信息<|35\.75|获取报价/)
         assert.doesNotMatch(home, /href="\/messages"/)
         assert.doesNotMatch(home, /class="header-avatar"/)
@@ -122,7 +155,7 @@ test('home and service pages share one shell with an active route link', async (
         assert.match(alipayDetails, /前往支付宝收银台/)
         assert.doesNotMatch(orderDetails, /<table/)
         assert.match(orders, /退出登录/)
-        assert.doesNotMatch(orders, /href="\/admin"/)
+        assert.doesNotMatch(orders, /href="\/admin(?:\/|")/)
         assert.doesNotMatch(home, /class="benefits"|class="how-section"|class="closing-banner"/)
         const orderLink = orders.match(/<a[^>]*href="\/orders"[^>]*>/)?.[0]
         assert.ok(orderLink)
